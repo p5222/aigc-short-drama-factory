@@ -54,7 +54,10 @@ function start(file, env = {}) {
   return child;
 }
 async function stop(child, signal = "SIGTERM") {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    if (signal === "SIGTERM") assert.equal(child.exitCode, 0, logs.get(child));
+    return;
+  }
   const exited = new Promise(resolve => child.once("exit", (code, received) => resolve({ code, received })));
   child.kill(signal);
   let timer;
@@ -65,6 +68,13 @@ async function stop(child, signal = "SIGTERM") {
 }
 async function ready() {
   try { return await fetch(`${base}/ready`, { signal: AbortSignal.timeout(2500) }); } catch { return undefined; }
+}
+async function workerReady(port, revision = process.env.APP_REVISION) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/ready`, { signal: AbortSignal.timeout(2500) });
+    const result = await response.json();
+    return response.ok && result.ok === true && result.revision === revision;
+  } catch { return false; }
 }
 async function request(path, body) {
   const response = await fetch(base + path, { method: body ? "POST" : "GET",
@@ -107,6 +117,7 @@ try {
 
   const workerA = start("worker", { GENERATION_WORKER_HEALTH_PORT: "4089" });
   const workerB = start("worker", { GENERATION_WORKER_HEALTH_PORT: "4090" });
+  await until(async () => await workerReady(4089) && await workerReady(4090), "Both worker processes must become ready");
   await until(async () => (await ready())?.ok, "API must recognize same-revision workers");
   await until(async () => await db.generationTask.count({ where: { userId, status: "succeeded" } }) === 12,
     "Both workers must finish the original queued tasks", 120_000);
@@ -138,9 +149,7 @@ try {
   await stop(recovered);
   // An earlier release must not make the current API ready.
   const oldWorker = start("worker", { APP_REVISION: "previous-release-fixture", GENERATION_WORKER_HEALTH_PORT: "4089" });
-  await until(async () => {
-    try { return (await fetch("http://127.0.0.1:4089/ready")).ok; } catch { return false; }
-  }, "Old revision fixture must start");
+  await until(() => workerReady(4089, "previous-release-fixture"), "Old revision fixture must start");
   assert.equal((await ready()).status, 503);
   await stop(oldWorker); await stop(api);
   summary.crashSubmissionCount = 1; summary.unknownReservationPreserved = true;
