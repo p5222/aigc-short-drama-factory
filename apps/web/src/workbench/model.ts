@@ -277,8 +277,10 @@ export function collectEligibleVideoShotIds(storyboards: StoryboardShot[], asset
 export function buildBatchResultSummary(
   label: string,
   requestedCount: number,
-  result: { assetsCreated: number; task: { finalCredits?: number; estimatedCredits?: number } }
+  result: { assetsCreated: number; message?: string; task: { status?: string; reviewRequired?: boolean; finalCredits?: number; estimatedCredits?: number } }
 ): string {
+  if (result.task.reviewRequired) return `${label}结果待核对，未结算积分仍冻结。请查看任务记录，勿重复提交。`;
+  if (result.task.status === "pending" || result.task.status === "running") return result.message || `${label}任务已提交，进度会自动更新。`;
   const charged = result.task.finalCredits !== undefined
     ? `实际扣费 ${result.task.finalCredits} 积分`
     : result.task.estimatedCredits !== undefined

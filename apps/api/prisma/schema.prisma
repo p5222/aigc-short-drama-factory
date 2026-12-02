@@ -112,6 +112,7 @@ model Project {
   transactions CreditTransaction[]
   exportJobs   ExportJob[]
   deliveryEdits DeliveryEdit[]
+  canvas       ProjectCanvas?
   qualityReports QualityReport[]
   evaluationRuns EvaluationRun[]
   feedbacks    UserFeedback[]
@@ -121,6 +122,14 @@ model Project {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   @@index([userId])
+}
+
+model ProjectCanvas {
+  projectId String   @id
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revision  Int      @default(1)
+  layout    Json
+  updatedAt DateTime @updatedAt
 }
 
 model DeliveryEdit {
@@ -240,6 +249,7 @@ model Storyboard {
   imagePrompt       String
   videoPrompt       String
   referenceAssetIds String[]
+  referenceMode     String @default("auto")
   status            String
   segmentProfile    String?
   sequenceNo        Int?
@@ -306,6 +316,9 @@ model GenerationTask {
   updatedAt        DateTime @updatedAt
   @@index([userId])
   @@index([projectId])
+  @@index([type, status, createdAt, id])
+  @@index([projectId, status])
+  @@index([userId, createdAt, id])
 }
 
 model TaskResolution {

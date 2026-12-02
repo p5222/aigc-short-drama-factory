@@ -178,8 +178,9 @@ function LoadedProjectWorkbenchPage({ workflow, providers, modelPrices, theme, o
       || window.confirm("当前镜头有未保存修改。确认放弃这些修改并继续？");
   };
   const setActiveTab = (stage: WorkbenchStage) => {
-    if (stage !== activeTab && !canLeaveShotDraft()) return;
+    if (stage !== activeTab && !canLeaveShotDraft()) return false;
     dispatch({ type: "set-stage", stage });
+    return true;
   };
   const assets = workflow.assets ?? [];
   const roleAssets = assets.filter((asset) => !asset.isHistorical && (asset.type === "role" || asset.type === "role_derivative" || asset.type === "role_reference"));
@@ -222,7 +223,7 @@ function LoadedProjectWorkbenchPage({ workflow, providers, modelPrices, theme, o
       if (actionId === "character") {
         beginOperation("character", "角色三视图生成中", "正在根据角色卡和已上传参考图生成角色身份锚点。");
         const result = await generateCharacterImages(project.id);
-        setMessage(`角色定稿任务已提交，新增 ${result.assetsCreated ?? 0} 个资产。`);
+        setMessage(result.message || "角色定稿任务已提交，进度会自动更新。");
         setActiveTab("assets");
       }
       if (actionId === "storyboard") {
@@ -235,14 +236,14 @@ function LoadedProjectWorkbenchPage({ workflow, providers, modelPrices, theme, o
       if (actionId === "image") {
         beginOperation("images", "分镜图生成中", "正在按未出图镜头补齐首帧图。");
         const result = await generateImages(project.id);
-        setMessage(`分镜图任务已提交，新增 ${result.assetsCreated ?? 0} 个资产。`);
+        setMessage(result.message || "分镜图任务已提交，进度会自动更新。");
         setActiveTab("shots");
         dispatch({ type: "set-shot-mode", mode: "image" });
       }
       if (actionId === "video") {
         beginOperation("video", "视频片段生成中", "正在把已确认分镜图提交给视频模型。");
         const result = await generateVideos(project.id);
-        setMessage(`视频任务已提交，新增 ${result.assetsCreated ?? 0} 个资产。`);
+        setMessage(result.message || "视频任务已提交，进度会自动更新。");
         setActiveTab("delivery");
       }
       await onRefresh(project.id);

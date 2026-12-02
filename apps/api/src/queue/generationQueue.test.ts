@@ -12,6 +12,8 @@ test("generation worker becomes ready and can restart after closing", { skip: !p
     assert.equal(queue.getGenerationWorkerReady(), false);
     await Promise.all([queue.startGenerationWorker(), queue.startGenerationWorker()]);
     assert.equal(queue.getGenerationWorkerReady(), true);
+    const { generationRuntimePolicy } = await import("./runtimePolicy.js");
+    assert.equal(await queue.generationQueue.getGlobalConcurrency(), generationRuntimePolicy().globalConcurrency);
     await queue.closeGenerationWorker();
     assert.equal(queue.getGenerationWorkerReady(), false);
     await queue.startGenerationWorker();

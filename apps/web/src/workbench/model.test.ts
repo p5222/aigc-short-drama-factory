@@ -388,6 +388,11 @@ test("batch success summary uses actual backend result instead of requested rang
   assert.equal(summary, "首帧请求范围 8 个；服务端本批次实际接收/创建 1 个，实际扣费 24 积分。");
 });
 
+test("queued media feedback distinguishes acceptance and unknown supplier results", () => {
+  assert.equal(buildBatchResultSummary("首帧", 3, { assetsCreated: 0, task: { status: "pending" } }), "首帧任务已提交，进度会自动更新。");
+  assert.match(buildBatchResultSummary("首帧", 3, { assetsCreated: 0, task: { status: "pending", reviewRequired: true } }), /待核对.*勿重复提交/);
+});
+
 test("rebuilding or discarding a shot draft invalidates the previous entity", () => {
   const dirty = reduceShotDraftState(createShotDraftState("shot-1", { pictureDesc: "Before" }), {
     type: "edit",

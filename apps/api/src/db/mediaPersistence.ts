@@ -59,7 +59,7 @@ export async function persistCharacterReferenceInput(projectId: string, characte
     await assertNoActiveMedia(tx, projectId);
     const character = await tx.character.findFirstOrThrow({ where: { id: characterId, projectId } });
     const existing = (await tx.asset.findMany({ where: { projectId, relatedCharacterId: characterId } })).filter(asset => !isHistoricalAssetId(asset.id));
-    const related = await tx.storyboard.findMany({ where: { projectId, OR: [{ characters: { hasSome: [character.name, character.id] } }, { referenceAssetIds: { hasSome: existing.map(asset => asset.id) } }] } });
+    const related = await tx.storyboard.findMany({ where: { projectId, referenceMode: "auto", OR: [{ characters: { hasSome: [character.name, character.id] } }, { referenceAssetIds: { hasSome: existing.map(asset => asset.id) } }] } });
     await invalidateReferenceMedia(tx, projectId, userId, { characterIds: [characterId] }, "角色参考设定已添加");
     const asset = await tx.asset.create({ data: {
       id: `asset_${characterId}_user_ref_${crypto.randomUUID()}`, projectId, type: "role_reference", name: `${character.name} 用户参考设定`,

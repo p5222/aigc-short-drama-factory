@@ -381,7 +381,9 @@ export function DeliveryStage({
         setActionError(`${result.error instanceof Error ? result.error.message : "视频生成结果暂无法确认。"} 请先重新核对成片数据，再决定是否重试。`);
         return;
       }
-      const summary = `第 ${activeEpisode} 集 ${ids.length} 个镜头请求已处理，新增 ${result.value.assetsCreated ?? 0} 个视频资产。${result.value.message || ""}`;
+      const summary = result.value.message || (["pending", "running"].includes(result.value.task.status)
+        ? `第 ${activeEpisode} 集视频任务已提交，进度会自动更新。`
+        : `第 ${activeEpisode} 集新增 ${result.value.assetsCreated ?? 0} 个视频。`);
       setActionMessage(summary);
       if (result.status === "sync-required") {
         setRefreshRequired(true);

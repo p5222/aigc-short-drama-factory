@@ -21,7 +21,7 @@ export interface WorkbenchContextValue {
   theme: WorkbenchTheme;
   onThemeChange: (theme: WorkbenchTheme) => void;
   stageGuidance?: StageGuidance;
-  onStageChange?: (stage: WorkbenchStage) => void;
+  onStageChange?: (stage: WorkbenchStage) => boolean | void;
 }
 
 export interface WorkbenchProviderProps extends Omit<WorkbenchContextValue, "capabilities"> {

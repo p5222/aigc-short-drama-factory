@@ -8,6 +8,9 @@ import type { BillingUsage } from "@aifilm/shared";
 import { readProviderConnection, assertProviderConnection } from "@aifilm/shared";
 import { providerRuntimeOptions, configuredRuntime } from "../providers/connection.js";
 import { withTextSubmissionGuard, textSubmissionOutcome } from "../providers/textSubmission.js";
+import { hasImageExposure, imageSubmissions, withImageSubmissionGuard } from "../providers/imageSubmission.js";
+import { mediaConfigurationFingerprint, mediaExecution, mediaFingerprint, readMediaCommand, type MediaCommand } from "../queue/mediaExecution.js";
+import { acquireMediaSubmission } from "../queue/mediaSubmissionBudget.js";
 
 type MediaTaskInput = {
   userId: string; projectId: string; projectName: string; type: string; scope: string;
@@ -50,16 +53,42 @@ export function mediaCheckpoint(task: Pick<GenerationTask, "errorReason">): Reco
 /** Durable reservation + lease for request-driven media work. Remote videos keep
  * their reservation while pending and reuse the same task when the user refreshes.
  */
-export async function runMediaTask<T>(input: MediaTaskInput, run: (context: MediaTaskContext) => Promise<T>, db: PrismaClient = prisma): Promise<T> {
+export async function runMediaTask<T>(input: MediaTaskInput & { queue?: { command: MediaCommand; result: (task: GenerationTask) => T } }, run: (context: MediaTaskContext) => Promise<T>, db: PrismaClient = prisma): Promise<T> {
   const jobId = `media:${input.scope}`;
   const leaseId = crypto.randomUUID();
+  const execution = mediaExecution.getStore();
+  const queued = Boolean(input.queue && !execution);
   const task = await db.$transaction(async (tx) => {
     await lockMediaProject(tx, input.projectId, input.userId);
     await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtext(${`${input.userId}:${input.projectId}:${jobId}`}))`;
+    if (execution) {
+      const { task: saved } = await lockTaskCredits(tx, execution.taskId, input.userId);
+      const checkpoint = mediaCheckpoint(saved);
+      if (saved.projectId !== input.projectId || saved.jobId !== jobId || !["pending", "running"].includes(saved.status)) throw new MediaSourceConflict("排队任务已取消或范围不匹配。");
+      if (saved.status === "running" && saved.updatedAt.getTime() > Date.now() - 120_000) throw new MediaSourceConflict("任务仍在执行，请等待当前进程结束。");
+      if (checkpoint.needsReconciliation) throw new MediaSourceConflict("上次生成结果待核对，已停止自动重发。");
+      const remote = input.resume && (checkpoint.remoteTaskId || checkpoint.remoteVideoUrl);
+      if (!remote && (checkpoint.submissionStarted || hasImageExposure(checkpoint))) throw new MediaSourceConflict("生成已提交，结果待核对，不能重新提交。");
+      const payload = saved.requestPayload as Record<string, unknown> | null;
+      if (!readMediaCommand(payload)) throw new MediaSourceConflict("排队任务缺少操作快照。");
+      if (!remote && (saved.provider !== input.provider || saved.model !== input.model || saved.estimatedCredits !== input.estimatedCredits
+        || mediaFingerprint(payload?.source) !== mediaFingerprint(input.source)
+        || payload?.configurationFingerprint !== await mediaConfigurationFingerprint(tx, input.provider, input.model)
+        || mediaFingerprint(payload?.billingInput) !== mediaFingerprint(input.billingInput))) {
+        throw new MediaSourceConflict("排队期间素材、模型或价格已变化，请重新确认生成。");
+      }
+      if (!remote && input.source && !await mediaSourceIsCurrent(tx, input.userId, input.source)) throw new MediaSourceConflict("排队期间素材已变化，请重新确认生成。");
+      return tx.generationTask.update({ where: { id: saved.id }, data: { status: "running", progress: 10,
+        errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: { ...checkpoint, queued: false, leaseId } }) } });
+    }
     const existing = await tx.generationTask.findFirst({
       where: { userId: input.userId, projectId: input.projectId, jobId, status: { in: ["pending", "running"] } },
       orderBy: { createdAt: "desc" }
     });
+    if (queued && existing && readMediaCommand(existing.requestPayload)) {
+      if (mediaFingerprint(readMediaCommand(existing.requestPayload)) !== mediaFingerprint(input.queue!.command)) throw new MediaSourceConflict("该阶段已有其他生成任务，请先等待完成。");
+      return existing;
+    }
     if (existing?.status === "running" && existing.updatedAt.getTime() > Date.now() - 120_000) throw new Error("该阶段正在生成，请等待当前任务完成，避免重复扣费。");
     const active = await tx.generationTask.findMany({
       where: { projectId: input.projectId, status: { notIn: TERMINAL_MEDIA_STATUSES }, ...(existing ? { id: { not: existing.id } } : {}) },
@@ -73,7 +102,17 @@ export async function runMediaTask<T>(input: MediaTaskInput, run: (context: Medi
       const recent = existing.updatedAt.getTime() > Date.now() - 120_000;
       if (existing.status === "running" && recent) throw new Error("该阶段正在生成，请等待当前任务完成，避免重复扣费。");
       await lockTaskCredits(tx, existing.id, input.userId);
+      if (mediaCheckpoint(existing).needsReconciliation || hasImageExposure(mediaCheckpoint(existing))) throw new MediaSourceConflict("上次生成结果尚未确认，请先核对供应商记录。");
       if (input.resume && (mediaCheckpoint(existing).remoteTaskId || mediaCheckpoint(existing).remoteVideoUrl)) {
+        if (queued) {
+          // Adopt an older request-driven video without replacing its original
+          // source, price snapshot, remote identity or credit reservation.
+          const payload = existing.requestPayload && typeof existing.requestPayload === "object" && !Array.isArray(existing.requestPayload) ? existing.requestPayload : {};
+          return tx.generationTask.update({ where: { id: existing.id }, data: {
+            status: "pending", requestPayload: { ...payload, queueCommand: JSON.parse(JSON.stringify(input.queue!.command)) },
+            errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: { ...mediaCheckpoint(existing), queued: false } })
+          } });
+        }
         return tx.generationTask.update({ where: { id: existing.id }, data: {
           status: "running", progress: 25,
           errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: { ...mediaCheckpoint(existing), leaseId } })
@@ -97,13 +136,20 @@ export async function runMediaTask<T>(input: MediaTaskInput, run: (context: Medi
     const created = await tx.generationTask.create({ data: {
       id: `task_${crypto.randomUUID()}`, userId: input.userId, projectId: input.projectId,
       projectName: input.projectName, type: input.type, title: input.title, provider: input.provider,
-      model: input.model, estimatedCredits: input.estimatedCredits, status: "running", progress: 10, jobId,
-      ...((input.source || input.billingInput) ? { requestPayload: { kind: "media_source", ...(input.source ? { source: JSON.parse(JSON.stringify(input.source)) } : {}), ...(input.billingInput ? { billingInput: JSON.parse(JSON.stringify(input.billingInput)) } : {}) } } : {}),
-      errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: { leaseId } })
+      model: input.model, estimatedCredits: input.estimatedCredits, status: queued ? "pending" : "running", progress: queued ? 0 : 10, jobId,
+      ...((input.source || input.billingInput || input.queue) ? { requestPayload: { kind: "media_source", ...(input.source ? { source: JSON.parse(JSON.stringify(input.source)) } : {}), ...(input.billingInput ? { billingInput: JSON.parse(JSON.stringify(input.billingInput)) } : {}),
+        ...(input.queue ? { queueCommand: JSON.parse(JSON.stringify(input.queue.command)), configurationFingerprint: await mediaConfigurationFingerprint(tx, input.provider, input.model) } : {}) } } : {}),
+      errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: queued ? { queued: true } : { leaseId } })
     } });
     await reserveTaskCredits(tx, { taskId: created.id, userId: input.userId });
-    return created;
+    return tx.generationTask.findUniqueOrThrow({ where: { id: created.id } });
   });
+  if (queued) {
+    // The database is the durable outbox; Redis outages do not lose or duplicate
+    // a committed reservation. Recovery dispatches this same task.
+    await import("../queue/mediaQueue.js").then(queue => queue.enqueueMediaTask(task)).catch(() => console.warn("[media] dispatch saved for recovery"));
+    return input.queue!.result(task);
+  }
   let finalized = false;
   let checkpoint = mediaCheckpoint(task);
   const requestPayload = task.requestPayload as { source?: unknown } | null;
@@ -113,24 +159,35 @@ export async function runMediaTask<T>(input: MediaTaskInput, run: (context: Medi
   }, 20_000);
   heartbeat.unref();
   async function saveCheckpoint(metadata: Record<string, unknown>, status: "running" | "pending") {
-    checkpoint = { ...checkpoint, ...metadata };
+    if (execution && input.resume && metadata.submissionStarted && !checkpoint.submissionStarted) await acquireMediaSubmission();
     return db.$transaction(async (tx) => {
       const { task: latest } = await lockTaskCredits(tx, task.id, input.userId);
       if (mediaCheckpoint(latest).leaseId !== leaseId || latest.status !== "running") throw new Error("任务已由新的请求接管，请刷新查看最新进度。");
+      const previous = mediaCheckpoint(latest);
+      checkpoint = { ...previous, ...metadata, ...(metadata.imageSubmissions ? { imageSubmissions: { ...imageSubmissions(previous), ...imageSubmissions(metadata) } } : {}) };
       return tx.generationTask.update({ where: { id: task.id }, data: {
         status, errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: checkpoint }), progress: status === "pending" ? 35 : 25
       } });
     });
   }
   try {
-    const result = await withTaskMeter(task.id, () => withTextSubmissionGuard(async () => {
-      if (checkpoint.submissionStarted) throw new MediaSourceConflict("本次文本调用已提交，不能重复调用。");
+    const result = await withTaskMeter(task.id, () => withImageSubmissionGuard(
+      async (id, entry) => {
+        if (entry.state === "submitted" && !entry.remoteTaskId) {
+          if (Object.entries(imageSubmissions(checkpoint)).some(([key, value]) => key !== id && value.state === "submitted")) throw new MediaSourceConflict("其他图片结果待确认，已停止提交后续图片。");
+          if (execution) await acquireMediaSubmission();
+        }
+        await saveCheckpoint({ imageSubmissions: { [id]: entry } }, "running");
+      },
+      () => withTextSubmissionGuard(async () => {
+      if (checkpoint.submissionStarted) throw new MediaSourceConflict("本次生成已提交，不能重复调用。");
       await saveCheckpoint({ submissionStarted: true }, "running");
     }, () => run({
       taskId: task.id, task,
       checkpoint: async (metadata) => { await saveCheckpoint(metadata, "running"); },
       defer: async (metadata) => { const pending = await saveCheckpoint(metadata, "pending"); finalized = true; return pending; },
       complete: async (credits, persist, options = {}) => {
+        if (Object.values(imageSubmissions(checkpoint)).some(entry => entry.state === "submitted")) throw new MediaSourceConflict("部分图片结果尚未确认，积分保持冻结，请核对供应商记录。");
         await flushTaskMeter(credits > 0, db);
         const result = await db.$transaction(async (tx) => {
           await lockMediaProject(tx, input.projectId, input.userId);
@@ -153,7 +210,7 @@ export async function runMediaTask<T>(input: MediaTaskInput, run: (context: Medi
         finalized = true;
         return result;
       }
-    })), db, leaseId);
+    }))), db, leaseId);
     if (!finalized) throw new Error("媒体任务未记录最终状态");
     return result;
   } catch (error) {
@@ -162,11 +219,12 @@ export async function runMediaTask<T>(input: MediaTaskInput, run: (context: Medi
       await db.$transaction(async (tx) => {
         const { task: latest } = await lockTaskCredits(tx, task.id, input.userId);
         if (!["pending", "running"].includes(latest.status) || mediaCheckpoint(latest).leaseId !== leaseId) return;
-        if ((input.resume && (checkpoint.remoteTaskId || checkpoint.remoteVideoUrl || checkpoint.submissionStarted))
+        checkpoint = mediaCheckpoint(latest);
+        if (hasImageExposure(checkpoint) || (input.resume && (checkpoint.remoteTaskId || checkpoint.remoteVideoUrl || checkpoint.submissionStarted))
           || (checkpoint.submissionStarted && textSubmissionOutcome(error) !== "rejected" && ["text", "storyboard"].includes(input.type))) {
           await tx.generationTask.update({ where: { id: task.id }, data: {
             status: "pending", errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: { ...checkpoint, lastError: message,
-              ...(!input.resume ? { needsReconciliation: true } : {}) } })
+              needsReconciliation: !input.resume || !(checkpoint.remoteTaskId || checkpoint.remoteVideoUrl) } })
           } });
           return;
         }

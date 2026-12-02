@@ -1,0 +1,47 @@
+# Optional overlay. Keep out of production until the external-worker smoke test
+# and host memory budget pass. Paths are relative to docker-compose.prod.yml.
+services:
+  api:
+    environment:
+      GENERATION_WORKER_MODE: external
+
+  generation-worker:
+    image: manjiao-app:${MANJIAO_RELEASE:-local}
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 64m
+    memswap_limit: 1g
+    init: true
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+    working_dir: /app
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      APP_REVISION: ${MANJIAO_RELEASE:-local}
+      NODE_OPTIONS: --max-old-space-size=384
+      GENERATION_WORKER_HEALTH_PORT: "4001"
+      OBJECT_STORAGE_LOCAL_DIR: /app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - api_storage:/app/storage
+    command: ["node", "apps/api/dist/worker.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/ready').then(async r=>process.exit(r.ok && (await r.json()).ok === true ? 0 : 1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    expose:
+      - "4001"

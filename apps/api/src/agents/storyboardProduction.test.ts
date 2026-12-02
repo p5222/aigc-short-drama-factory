@@ -14,6 +14,8 @@ test("first frame resolves approved character and scene references by names", ()
   } as any;
   const shot = { characters: ["林晚", "七日前"], scene: "关键场景：黎明前的青黑屋内", referenceAssetIds: [] } as any;
   assert.deepEqual(resolveStoryboardReferenceAssets(workflow, shot).map((asset) => asset.id), ["role_lw_turnaround", "scene_room"]);
+  assert.deepEqual(resolveStoryboardReferenceAssets(workflow, { ...shot, referenceMode: "manual", referenceAssetIds: ["scene_room"] }).map(asset => asset.id), ["scene_room"]);
+  assert.deepEqual(resolveStoryboardReferenceAssets(workflow, { ...shot, referenceMode: "manual" }), []);
 });
 
 test("media prompts preserve author instructions and distinguish props from environments", () => {

@@ -11,6 +11,7 @@ import { buildCharacterIdentityBoardPrompt, buildStoryboardFirstFramePrompt, bui
 import { resolveProductionPrompt, recordAppliedPrompt } from "../prompts/production.js";
 import type { PromptDefinition } from "../prompts/catalog.js";
 import { generateImage } from "../providers/dashscopeImage.js";
+import { ImageSubmissionError } from "../providers/imageSubmission.js";
 import type { ImageGenerationResult } from "../providers/types.js";
 import { persistImageReference } from "../storage/objectStorage.js";
 import { prisma } from "./client.js";
@@ -246,7 +247,9 @@ export async function regenerateStoryboardShotImage(projectId: string, shotId: s
   const credits = await resolveImageCredits(imageProvider, imageModel, imageSize, imageQuality);
 
   const source = captureMediaSource(workflow, "image", [shot.id]);
-  return runMediaTask({ userId, projectId, projectName: workflow.project.name, estimatedCredits: credits, type: "image", scope: "image", title: "分镜首帧重新生成", provider: imageProvider, model: imageModel, source }, async (billing) => {
+  return runMediaTask({ userId, projectId, projectName: workflow.project.name, estimatedCredits: credits, type: "image", scope: "image", title: "分镜首帧重新生成", provider: imageProvider, model: imageModel, source,
+    queue: { command: { kind: "shot-image", shotId }, result: task => ({ project: workflow.project, task: mapTask(task), assetsCreated: 0, message: "首帧任务已排队。" }) }
+  }, async (billing) => {
   const resolvedReferences = resolveStoryboardReferenceAssets(workflow, shot, assetById);
   const definition = await resolveProductionPrompt("storyboard_first_frame");
   await recordAppliedPrompt(billing.taskId, definition);
@@ -278,6 +281,7 @@ export async function regenerateStoryboardShotImage(projectId: string, shotId: s
 
   const referenceUrl = storedImageUrl || imageResult.imageUrl || createSvgDataUrl("Shot " + shot.shotNo, shot.pictureDesc, workflow.project.artStyle);
   const outputs = [{ shot, url: referenceUrl }];
+  await billing.checkpoint({ savedImages: [{ shotId, url: referenceUrl }] });
   const result = await billing.complete(credits, (tx, settledCredits) => persistCurrentShotImages(tx, projectId, outputs, settledCredits),
     { onStale: tx => persistStaleShotOutputs(tx, { projectId, taskId: billing.taskId, type: "image", outputs }) });
 
@@ -301,7 +305,9 @@ export async function generateSceneEnvironmentImage(projectId: string, assetId: 
   const credits = await resolveImageCredits(imageProvider, imageModel, imageSize, imageQuality);
 
   const source = captureReferenceSource(workflow, [asset.id]);
-  return runMediaTask({ userId, projectId, projectName: workflow.project.name, estimatedCredits: credits, type: "image", scope: "image", title: "场景参考图生成", provider: imageProvider, model: imageModel, source }, async (billing) => {
+  return runMediaTask({ userId, projectId, projectName: workflow.project.name, estimatedCredits: credits, type: "image", scope: "image", title: "场景参考图生成", provider: imageProvider, model: imageModel, source,
+    queue: { command: { kind: "scene-image", assetId }, result: task => ({ project: workflow.project, task: mapTask(task), assetsCreated: 0, message: "参考图任务已排队。" }) }
+  }, async (billing) => {
   const definition = await resolveProductionPrompt(asset.type === "prop" ? "prop_reference_image" : "scene_environment_image");
   const prompt = buildEnvironmentPrompt(asset, workflow.project.artStyle, definition);
   await recordAppliedPrompt(billing.taskId, definition);
@@ -329,6 +335,7 @@ export async function generateSceneEnvironmentImage(projectId: string, assetId: 
   }
   const storedImageUrl = await persistImageReference(imageResult.imageUrl, `scene-${projectId}-${asset.id}`);
   const referenceUrl = storedImageUrl || imageResult.imageUrl || createSvgDataUrl(asset.name, asset.description || "场景环境资产", workflow.project.artStyle);
+  await billing.checkpoint({ savedImages: [{ assetId, url: referenceUrl }] });
 
   const result = await billing.complete(credits, (tx, settledCredits) => persistCurrentReferenceImage(tx, { projectId, userId, assetId: asset.id, prompt, url: referenceUrl, credits: settledCredits }),
     { onStale: tx => persistStaleReferenceOutputs(tx, projectId, billing.taskId, [{ name: asset.name, type: asset.type, prompt, url: referenceUrl }]) });
@@ -379,7 +386,9 @@ export async function generateCharacterReferenceImages(projectId: string, userId
   }
 
   const source = captureReferenceSource(workflow, selectedJobs.map(job => job.asset.id));
-  return runMediaTask({ userId, projectId, projectName: workflow.project.name, estimatedCredits: credits, type: "character", scope: "character", title: "角色参考图生成", provider: imageProvider, model: imageModel, source }, async (billing) => {
+  return runMediaTask({ userId, projectId, projectName: workflow.project.name, estimatedCredits: credits, type: "character", scope: "character", title: "角色参考图生成", provider: imageProvider, model: imageModel, source,
+    queue: { command: { kind: "characters", options: input }, result: task => ({ project: workflow.project, task: mapTask(task), assetsCreated: 0, message: "角色参考图任务已排队。" }) }
+  }, async (billing) => {
   const definition = await resolveProductionPrompt("character_identity_board");
   await recordAppliedPrompt(billing.taskId, definition);
   const imageResults: ImageGenerationResult[] = [];
@@ -417,7 +426,11 @@ export async function generateCharacterReferenceImages(projectId: string, userId
     storedImageUrls.push(storedUrl);
     imageResults.push(result);
     successfulJobs.push({ asset, mode });
-    } catch (error) { failures.push(`${asset.name}：${error instanceof Error ? error.message : "生成失败"}`); }
+    await billing.checkpoint({ savedImages: successfulJobs.map((job, i) => ({ assetId: job.asset.id, url: storedImageUrls[i] || imageResults[i]?.imageUrl })) });
+    } catch (error) {
+      if (!(error instanceof ImageSubmissionError) || error.outcome !== "rejected") throw error;
+      failures.push(`${asset.name}：${error.message}`);
+    }
   }
   if (!successfulJobs.length) throw new Error(failures.join("；") || "没有成功生成的角色参考图");
   selectedJobs = successfulJobs;
@@ -463,7 +476,7 @@ export async function generateCharacterReferenceImages(projectId: string, userId
         }
       });
       const shots = await tx.storyboard.findMany({
-        where: { projectId, referenceAssetIds: { has: asset.id } },
+        where: { projectId, referenceMode: "auto", referenceAssetIds: { has: asset.id } },
         select: { id: true, referenceAssetIds: true }
       });
       await Promise.all(shots.map((shot) => tx.storyboard.update({
