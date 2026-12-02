@@ -66,6 +66,23 @@ test("durable creation dispatch restores a lost Redis job once without changing 
       assert.ok(await queue.generationQueue.getJob(extraJobs[100]!));
       assert.equal((await db.creditAccount.findUniqueOrThrow({ where: { userId } })).frozenBalance, 20);
     });
+    await t.test("one failed delivery does not starve the next page and is revisited", async () => {
+      await (await queue.generationQueue.getJob(extraJobs[0]!))!.remove();
+      await (await queue.generationQueue.getJob(extraJobs[100]!))!.remove();
+      const originalGetJob = queue.generationQueue.getJob.bind(queue.generationQueue);
+      try {
+        queue.generationQueue.getJob = async id => {
+          if (id === extraJobs[0]) throw new Error("isolated delivery failure");
+          return originalGetJob(id);
+        };
+        await assert.rejects(recoverCreationDispatches(), AggregateError);
+        await recoverCreationDispatches();
+        assert.ok(await originalGetJob(extraJobs[100]!));
+      } finally { queue.generationQueue.getJob = originalGetJob; }
+      await recoverCreationDispatches();
+      assert.ok(await queue.generationQueue.getJob(extraJobs[0]!));
+      assert.equal((await db.creditAccount.findUniqueOrThrow({ where: { userId } })).frozenBalance, 20);
+    });
 
   } finally {
     for (const id of extraJobs) await (await queue.generationQueue.getJob(id))?.remove();

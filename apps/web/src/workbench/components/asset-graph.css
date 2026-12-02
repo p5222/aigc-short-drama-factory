@@ -1,0 +1,46 @@
+.ui-dialog.wb-asset-graph-dialog { width: min(1120px, calc(100vw - 24px)); max-width: 1120px; }
+.wb-asset-graph { display: grid; gap: 16px; min-width: 0; color: var(--ds-text-primary); }
+.wb-asset-graph__toolbar, .wb-asset-graph__controls, .wb-asset-graph__pagination { display: flex; align-items: center; gap: 8px; }
+.wb-asset-graph__toolbar { flex-wrap: wrap; justify-content: space-between; }
+.wb-asset-graph input, .wb-asset-graph select { min-width: 0; width: min(100%, 300px); min-height: 44px; padding: 8px 12px; border: 1px solid var(--ds-border-default); border-radius: 8px; color: inherit; background: var(--ds-bg-surface); font: inherit; }
+.wb-asset-graph__controls button, .wb-asset-graph__pagination > button:not(.wb-asset-graph__download) { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ds-border-default); border-radius: 8px; background: var(--ds-bg-surface); color: inherit; cursor: pointer; }
+.wb-asset-graph button:disabled { opacity: 0.45; cursor: default; }
+.wb-asset-graph button svg { width: 18px; height: 18px; flex-shrink: 0; }
+.wb-asset-graph__controls output { min-width: 48px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wb-asset-graph__flow { height: clamp(280px, 48vh, 560px); min-width: 0; overflow: hidden; border: 1px solid var(--ds-border-default); border-radius: 10px; }
+.wb-asset-graph .react-flow {
+  --xy-background-color: var(--ds-bg-surface);
+  --xy-background-pattern-dots-color-default: var(--ds-border-default);
+  --xy-edge-stroke: var(--ds-border-default);
+  --xy-edge-stroke-width: 2;
+  --xy-handle-background-color: var(--ds-action-primary);
+  --xy-handle-border-color: var(--ds-bg-surface);
+  --xy-node-boxshadow-selected: 0 0 0 1px var(--ds-action-primary);
+}
+.wb-asset-graph .react-flow__edge.is-linked path { stroke: var(--ds-action-primary); }
+.wb-asset-graph .react-flow__handle { width: 12px; height: 12px; }
+.wb-asset-graph .react-flow__attribution { background: var(--ds-bg-surface); }
+.wb-asset-graph .react-flow__attribution a { color: var(--ds-text-secondary); }
+.wb-asset-graph__node { display: flex; box-sizing: border-box; flex-direction: column; justify-content: center; width: 232px; height: 76px; gap: 6px; padding: 12px 16px; border: 1px solid var(--ds-border-default); border-radius: 9px; background: var(--ds-bg-surface); color: inherit; text-align: left; font: inherit; }
+.wb-asset-graph__node strong, .wb-asset-graph__node span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+.wb-asset-graph__node strong { font-size: 14px; font-weight: 600; }
+.wb-asset-graph__node span { font-size: 12px; color: var(--ds-text-secondary); }
+.wb-asset-graph__node.is-selected { border-color: var(--ds-action-primary); background: var(--ds-action-soft); box-shadow: 0 0 0 1px var(--ds-action-primary); }
+.wb-asset-graph__node.is-missing { border-style: dashed; }
+.wb-asset-graph__selection { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; min-width: 0; }
+.wb-asset-graph__selection > div { min-width: 0; overflow-wrap: anywhere; }
+.wb-asset-graph__selection > button { flex-shrink: 0; }
+.wb-asset-graph__selection p { margin: 8px 0 0; max-height: 90px; overflow: auto; font-size: 13px; line-height: 1.6; color: var(--ds-text-secondary); }
+.wb-asset-graph__selection ul { display: flex; gap: 6px 16px; flex-wrap: wrap; padding-left: 18px; margin: 8px 0 0; font-size: 12px; color: var(--ds-text-secondary); }
+.wb-asset-graph__references { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.wb-asset-graph__references button { max-width: 100%; overflow-wrap: anywhere; }
+.wb-asset-graph__pagination { justify-content: flex-end; flex-wrap: wrap; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wb-asset-graph__pagination > span { margin-right: auto; color: var(--ds-text-secondary); }
+.wb-asset-graph__empty { margin: 0; padding: 80px 16px; text-align: center; color: var(--ds-text-secondary); }
+.wb-asset-graph :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
+.wb-asset-graph__error { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ds-status-danger); font-size: 13px; }
+.wb-asset-graph__notice { margin: 0; font-size: 13px; color: var(--ds-text-secondary); }
+@media (max-width: 640px) {
+  .wb-asset-graph__toolbar input { width: 100%; }
+  .wb-asset-graph__selection { flex-direction: column; }
+}

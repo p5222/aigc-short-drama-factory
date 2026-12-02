@@ -1,4 +1,5 @@
 import type { VideoGenerationInput, VideoGenerationResult } from "./types.js";
+import { requestTextJson as requestVideoSubmission, textSubmissionOutcome } from "./textSubmission.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { generateEmbeddedMjpegVideo } from "../export/embeddedVideo.js";
@@ -258,7 +259,7 @@ async function submitDashScopeVideo(
 ): Promise<VideoGenerationResult> {
   const apiKey = runtime.apiKey;
   if (!apiKey) throw new Error(runtime.missingKeyMessage);
-  const response = await fetch(dashScopeEndpoint(runtime.baseUrl, "services/aigc/video-generation/video-synthesis"), {
+  const data = await requestVideoSubmission<AsyncTaskResponse>(dashScopeEndpoint(runtime.baseUrl, "services/aigc/video-generation/video-synthesis"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -266,11 +267,7 @@ async function submitDashScopeVideo(
       "X-DashScope-Async": "enable"
     },
     body: JSON.stringify(buildDashScopeVideoPayload(input, model, imageUrl))
-  });
-
-  const text = await response.text().catch(() => "");
-  if (!response.ok) throw new Error(`DashScope video request failed: ${response.status} ${providerErrorText(text)}`);
-  const data = parseProviderJson(text, "DashScope video") as AsyncTaskResponse;
+  }, "DashScope video");
   const taskId = data.output?.task_id || data.task_id || data.request_id || `dashscope_video_${Date.now()}`;
   const directUrl = extractVideoUrl(data);
   if (data.output?.task_id || data.task_id) await input.onTaskSubmitted?.({ taskId, provider: input.provider || "dashscope-video", model });
@@ -360,21 +357,14 @@ async function submitDoubaoSeedanceVideo(
     ]
   };
 
-  const response = await fetch(endpointWithPath(runtime.baseUrl, "contents/generations/tasks"), {
+  const data = await requestVideoSubmission<AsyncTaskResponse>(endpointWithPath(runtime.baseUrl, "contents/generations/tasks"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`
     },
     body: JSON.stringify(payload)
-  });
-
-  const text = await response.text().catch(() => "");
-  if (!response.ok) {
-    throw new Error(`Doubao Seedance video request failed: ${response.status} ${providerErrorText(text)}`);
-  }
-
-  const data = parseProviderJson(text, "Doubao Seedance video") as AsyncTaskResponse;
+  }, "Doubao Seedance video");
   const taskId = data.id || data.task_id || data.data?.id || data.data?.task_id || `doubao_video_${Date.now()}`;
   if (!data.id && !data.task_id && !data.data?.id && !data.data?.task_id) throw new Error("Doubao Seedance response did not include task_id");
   await input.onTaskSubmitted?.({ taskId, provider: input.provider || "doubao-seedance", model });
@@ -404,7 +394,7 @@ async function pollDoubaoSeedanceTask(baseUrl: string, apiKey: string, taskId: s
   const url = endpointWithPath(baseUrl, `contents/generations/tasks/${taskId}`);
   while (Date.now() - started < timeoutMs) {
     await sleep(intervalMs);
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000) });
     const text = await response.text().catch(() => "");
     if (!response.ok) throw new Error(`Doubao Seedance task query failed: ${response.status} ${providerErrorText(text)}`);
     const data = parseProviderJson(text, "Doubao Seedance task") as AsyncTaskResponse;
@@ -461,7 +451,7 @@ async function pollDashScopeVideoTask({
   const url = dashScopeEndpoint(baseUrl, `tasks/${taskId}`);
   while (Date.now() - started < timeoutMs) {
     await sleep(intervalMs);
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000) });
     const text = await response.text().catch(() => "");
     if (!response.ok) throw new Error(`DashScope video task query failed: ${response.status} ${providerErrorText(text)}`);
     const data = parseProviderJson(text, "DashScope video task") as AsyncTaskResponse;
@@ -579,6 +569,7 @@ function uniqueStrings(values: string[]) {
 
 async function handleModelFallbackError(provider: string, model: string, error: unknown) {
   const message = formatProviderError(error);
+  if (textSubmissionOutcome(error) === "unknown") return { shouldContinue: false, message };
   if (isDailyQuotaError(message)) {
     await blockModelUntilNextDay(provider, model, message);
     return { shouldContinue: true, message: `${model}: 免费额度/日额度已耗尽，已冷却到明天并切换下一个模型。${message}` };
@@ -853,11 +844,13 @@ function formatProviderError(error: unknown) {
 
 function classifyVideoFailure(error: unknown): NonNullable<VideoGenerationResult["failureCategory"]> {
   const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  const outcome = textSubmissionOutcome(error);
+  if (outcome === "unknown") return "unknown";
+  if (outcome === "rejected") return /401|403/.test(message) ? "auth" : "provider_failed";
   if (message.includes("key") || message.includes("unauthorized") || message.includes("401") || message.includes("403")) return "auth";
   if (message.includes("public_api_base_url") || message.includes("公网") || message.includes("storage")) return "input_unreachable";
   if (message.includes("timeout") || message.includes("timed out") || message.includes("超时")) return "provider_timeout";
   if (message.includes("fetch failed") || message.includes("network") || message.includes("econn")) return "network";
-  if (message.includes("failed") || message.includes("失败")) return "provider_failed";
   if (message.includes("缺少") || message.includes("配置")) return "config";
   return "unknown";
 }

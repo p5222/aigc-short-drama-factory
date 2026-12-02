@@ -1,7 +1,7 @@
 import { readProviderConnection, isSupportedProviderProtocol } from "@aifilm/shared";
 import { decryptSettingSecret } from "../config/secrets.js";
 import { creationCanRetry, creationNeedsReview } from "../queue/creationState.js";
-import { contentTaskIdentity, taskReviewRequired } from "./taskPresentation.js";
+import { contentTaskIdentity, queuedMediaCancelable, taskReviewRequired } from "./taskPresentation.js";
 import type {
   AssetItem,
   CharacterProfile,
@@ -101,7 +101,7 @@ export function mapTask(row: any): GenerationTask {
     estimatedSeconds,
     refundPolicy: reviewRequired ? "结果尚未确认，未结算积分仍冻结。核对后按实际交付结算或释放，请勿重复提交。" : refundPolicyForTask(status),
     retryable: !reviewRequired && !/^(content|media):/.test(String(row.jobId ?? "")) && creationCanRetry(row) && ["failed", "canceled", "refunded"].includes(status),
-    cancelable: !reviewRequired && !/^(content|media):/.test(String(row.jobId ?? "")) && !creationNeedsReview(row) && ["pending", "running"].includes(status),
+    cancelable: queuedMediaCancelable(row) || (!reviewRequired && !/^(content|media):/.test(String(row.jobId ?? "")) && !creationNeedsReview(row) && ["pending", "running"].includes(status)),
     reviewRequired,
     fallbackAvailable: ["text", "storyboard", "character", "image", "video"].includes(type),
     fallbackHint: fallbackHintForTask(type, row.provider, row.model),
@@ -545,6 +545,7 @@ export function mapStoryboard(row: any): StoryboardShot {
     imagePrompt: row.imagePrompt,
     videoPrompt: row.videoPrompt,
     referenceAssetIds: row.referenceAssetIds,
+    ...(row.referenceMode === "manual" ? { referenceMode: "manual" as const } : {}),
     status: row.status,
     segmentProfile: row.segmentProfile ?? undefined,
     sequenceNo: row.sequenceNo ?? undefined,

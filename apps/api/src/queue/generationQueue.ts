@@ -1,12 +1,14 @@
 import "../config/env.js";
 import { Queue, QueueEvents, Worker } from "bullmq";
 import { processQueuedCreationJob, type CreationJobData, type CreationJobResult, type CreationJobName } from "./creationProcessor.js";
+import { generationRuntimePolicy, redisConnectionOptions } from "./runtimePolicy.js";
+import { ensureGenerationQueuePolicy } from "./queuePolicy.js";
 export type { CreationJobData } from "./creationProcessor.js";
 
-export const queueConnection = buildRedisConnectionOptions();
+export const queueConnection = redisConnectionOptions(process.env.REDIS_URL);
 
 export const generationQueue = new Queue<CreationJobData, CreationJobResult, CreationJobName>("generation", {
-  connection: { ...queueConnection, maxRetriesPerRequest: 1, enableOfflineQueue: false }
+  connection: { ...queueConnection, maxRetriesPerRequest: 1, enableOfflineQueue: false, commandTimeout: 5000 }
 });
 
 export const generationQueueEvents = new QueueEvents("generation", {
@@ -28,12 +30,14 @@ export async function startGenerationWorker(): Promise<void> {
   if (getGenerationWorkerReady()) return;
   if (starting) return starting;
   starting = (async () => {
+    const policy = generationRuntimePolicy();
     if (worker) await worker.close(true).catch(() => undefined);
     workerReady = false;
     workerClient = undefined;
+    await ensureGenerationQueuePolicy(await generationQueue.client, generationQueue.keys.meta, policy);
     const nextWorker = new Worker<CreationJobData, CreationJobResult, CreationJobName>(
       "generation", (job, token) => processQueuedCreationJob(job, token),
-      { connection: queueConnection, concurrency: Number(process.env.GENERATION_CONCURRENCY ?? 1) }
+      { connection: queueConnection, concurrency: policy.concurrency, limiter: policy.limiter }
     );
     worker = nextWorker;
     nextWorker.on("ready", () => { if (worker === nextWorker) workerReady = true; });
@@ -72,17 +76,3 @@ export async function closeGenerationWorker() {
   if (worker) await worker.close();
   worker = undefined;
 }
-
-function buildRedisConnectionOptions() {
-  const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
-  const url = new URL(redisUrl);
-  return {
-    host: url.hostname || "localhost",
-    port: Number(url.port || 6379),
-    username: url.username || undefined,
-    password: url.password || undefined,
-    db: url.pathname && url.pathname !== "/" ? Number(url.pathname.slice(1)) : 0,
-    maxRetriesPerRequest: null
-  };
-}
-

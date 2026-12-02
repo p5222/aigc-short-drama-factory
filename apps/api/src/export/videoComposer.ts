@@ -11,6 +11,7 @@ import { buildSrt } from "./subtitleTools.js";
 import { assertRealNarration, assertVideoExportReady } from "./exportRequirements.js";
 import { downloadPublicMedia } from "../storage/remoteDownload.js";
 import { providerEnvApiKey } from "../providers/credentials.js";
+import { MediaProcessCapacityError, withMediaProcessSlot } from "./mediaProcessGate.js";
 
 type ExportSize = { width: number; height: number };
 type CommandResult = { exitCode: number | null; stdout: string; stderr: string; errorMessage?: string; timedOut: boolean };
@@ -119,7 +120,7 @@ export async function createTtsAudioAsset(workflow: ProjectWorkflow, runtime?: T
 export async function composeVideoExport(workflow: ProjectWorkflow, narration: TtsAudioAsset): Promise<VideoCompositionResult> {
   assertVideoExportReady(workflow);
   const ffmpeg = await probeFfmpeg();
-  if (!ffmpeg.ready) throw new Error("成片服务缺少可用 FFmpeg，请管理员完成部署配置后重试");
+  if (!ffmpeg.ready) throw new Error(ffmpeg.message || "成片服务缺少可用 FFmpeg，请管理员完成部署配置后重试");
   const session = await createExportSession(workflow.project.id, "video-export");
   const warnings: string[] = [];
   const startedAt = Date.now();
@@ -255,7 +256,13 @@ export async function probeFfmpeg(): Promise<FfmpegProbe> {
   let lastResult: CommandResult | undefined;
   let lastBin = candidates[0]!;
   for (const bin of candidates) {
-    const result = await runProcess(bin, ["-version"], 8_000);
+    let result: CommandResult;
+    try {
+      result = await runProcess(bin, ["-version"], 8_000);
+    } catch (error) {
+      if (!(error instanceof MediaProcessCapacityError)) throw error;
+      return { ready: false, bin, failureCode: "probe_failed", deployment: ffmpegDeploymentStrategy(bin), message: error.message };
+    }
     lastResult = result;
     lastBin = bin;
     if (result.exitCode === 0) {
@@ -1439,10 +1446,10 @@ async function runFfmpegOrThrow(ffmpegBin: string, args: string[], timeoutMs: nu
 }
 
 function runProcess(command: string, args: string[], timeoutMs: number): Promise<CommandResult> {
-  return new Promise((resolvePromise) => {
+  return withMediaProcessSlot(() => new Promise<CommandResult>((resolvePromise) => {
     let stdout = "";
     let stderr = "";
-    let settled = false;
+    let errorMessage: string | undefined;
     let timedOut = false;
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const timer = setTimeout(() => {
@@ -1457,18 +1464,15 @@ function runProcess(command: string, args: string[], timeoutMs: number): Promise
       stderr = trimProcessBuffer(stderr + chunk.toString("utf8"));
     });
     child.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolvePromise({ exitCode: null, stdout, stderr, errorMessage: error.message, timedOut });
+      // "error" also reports a failed kill; retain the slot until the child
+      // actually closes. Node emits close after a failed spawn as well.
+      errorMessage = error.message;
     });
     child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
       clearTimeout(timer);
-      resolvePromise({ exitCode: code, stdout, stderr, timedOut });
+      resolvePromise({ exitCode: code, stdout, stderr, errorMessage, timedOut });
     });
-  });
+  }));
 }
 
 function trimProcessBuffer(value: string) {

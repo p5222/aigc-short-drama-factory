@@ -5,6 +5,8 @@ export * from "./modelPricing.js";
 export * from "./creditPricing.js";
 export * from "./creditCenter.js";
 export * from "./deliveryEdit.js";
+export * from "./projectCanvas.js";
+export * from "./storyboardReferences.js";
 export * from "./creatorAgent.js";
 export * from "./providerConnection.js";
 export * from "./platformSettings.js";
@@ -171,6 +173,7 @@ export interface StoryboardShot {
   imagePrompt: string;
   videoPrompt: string;
   referenceAssetIds: string[];
+  referenceMode?: "manual";
   status: TaskStatus;
   action?: string;
   orientation?: string;

@@ -19,6 +19,11 @@ test("production media handlers submit activated prompts and retain snapshots wi
   const prompts = await import("./production.js");
   const actions = await import("../db/storyboardActions.js");
   const { runProjectVideoTasks } = await import("../db/repository.js");
+  const { executeMediaCommand } = await import("../queue/mediaProcessor.js");
+  const { mediaQueue } = await import("../queue/mediaQueue.js");
+  async function execute(result: { task: { id: string } }) {
+    return executeMediaCommand(await db.generationTask.findUniqueOrThrow({ where: { id: result.task.id } }));
+  }
   const userId = `craft_user_${crypto.randomUUID()}`, projectId = `craft_project_${crypto.randomUUID()}`, characterId = `craft_character_${crypto.randomUUID()}`, shotId = `craft_shot_${crypto.randomUUID()}`;
   const keys = ["character_identity_board", "scene_environment_image", "prop_reference_image", "storyboard_first_frame", "shot_motion"];
   const providerIds = ["openai-compatible", "dashscope-video"];
@@ -55,13 +60,14 @@ test("production media handlers submit activated prompts and retain snapshots wi
       const saved = await prompts.saveProductionPrompt(key, { systemPrompt: `${detail.builtin.systemPrompt}\nACTIVE_${key}`, userTemplate: detail.builtin.userTemplate, expectedRevision: detail.revision, requestId: crypto.randomUUID(), notes: "真实处理器夹具回归" }, userId);
       await prompts.activateProductionPrompt(key, { versionId: saved.id, expectedRevision: detail.revision });
     }
-    await actions.generateCharacterReferenceImages(projectId, userId);
-    await actions.generateSceneEnvironmentImage(projectId, `scene_${projectId}`, userId);
-    await actions.generateSceneEnvironmentImage(projectId, `prop_${projectId}`, userId);
-    await actions.regenerateStoryboardShotImage(projectId, shotId, userId);
+    await execute(await actions.generateCharacterReferenceImages(projectId, userId));
+    await execute(await actions.generateSceneEnvironmentImage(projectId, `scene_${projectId}`, userId));
+    await execute(await actions.generateSceneEnvironmentImage(projectId, `prop_${projectId}`, userId));
+    await execute(await actions.regenerateStoryboardShotImage(projectId, shotId, userId));
     // Keep this transport test independent of public signed-media hosting.
     await db.asset.update({ where: { id: `image_${shotId}` }, data: { referenceUrl: "https://media-fixture.invalid/first.png" } });
     const pending = await runProjectVideoTasks(projectId, userId, { storyboardIds: [shotId] });
+    await execute(pending);
     assert.equal(pending.task.status, "pending");
     assert.equal(requests.length, keys.length);
     for (const [index, key] of keys.entries()) {
@@ -79,6 +85,8 @@ test("production media handlers submit activated prompts and retain snapshots wi
       await prompts.activateProductionPrompt(key, { versionId: null, expectedRevision: current.revision });
     }
     await db.productionPromptVersion.deleteMany({ where: { owner: userId } });
+    for (const task of await db.generationTask.findMany({ where: { userId } })) await (await mediaQueue.getJob(`media-${task.id}`))?.remove();
+    await mediaQueue.close();
     await db.user.deleteMany({ where: { id: userId } });
     await db.modelPrice.deleteMany({ where: { id: { startsWith: `${userId}_price_` } } });
     for (const id of providerIds) {

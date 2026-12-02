@@ -24,6 +24,9 @@ import { ModelRoutePicker } from "../../components/ModelRoutePicker";
 import { buildModelCatalog } from "../../components/modelCatalog";
 import { InlineNotice } from "../../design-system/ui";
 import { MediaFrame } from "../components/MediaCanvas";
+import { ImageCompare } from "../components/ImageCompare";
+import { AssetGraph } from "../components/AssetGraph";
+import type { AssetGraphNode } from "../components/assetGraphModel";
 import { ProductionWorkspace } from "../components/ProductionWorkspace";
 import {
   buildAssetFeedbackTarget,
@@ -70,7 +73,7 @@ function LoadedAssetStage({
   onRefresh,
   onPreview
 }: AssetStageProps & { workflow: ProjectWorkflow }) {
-  const { state, dispatch } = useWorkbench();
+  const { state, dispatch, onStageChange } = useWorkbench();
   const { project, characters } = workflow;
   const roleAssets = useMemo(
     () => workflow.assets.filter((asset) => !asset.isHistorical && (asset.type === "role" || asset.type === "role_derivative" || asset.type === "role_reference")),
@@ -115,6 +118,31 @@ function LoadedAssetStage({
     setMessage("");
     setError("");
     dispatch({ type: "set-asset", asset });
+  }
+
+  function graphAssetTarget(node: AssetGraphNode): ActiveAsset | null {
+    const asset = node.asset;
+    if (!asset || asset.isHistorical) return null;
+    if (asset.relatedCharacterId && characters.some(character => character.id === asset.relatedCharacterId)) {
+      return { type: "character", id: asset.relatedCharacterId };
+    }
+    return sceneAssets.some(scene => scene.id === asset.id) ? { type: "scene", id: asset.id } : null;
+  }
+
+  function openGraphNode(node: AssetGraphNode) {
+    if (actionsBlocked) return false;
+    if (node.shot && onStageChange) {
+      if (Object.values(referenceDrafts).some(value => value.trim()) && !window.confirm("参考图地址尚未保存，确认离开素材阶段？")) return false;
+      if (onStageChange("shots") === false) return false;
+      dispatch({ type: "set-content-selection", episodeNo: node.shot.episodeNo, sceneKey: { source: "storyboard", value: `${node.shot.episodeNo}:${node.shot.sceneNo}` }, storyboards: workflow.storyboards });
+      dispatch({ type: "set-shot", shotId: node.shot.id });
+      dispatch({ type: "set-shot-mode", mode: node.asset?.type === "video" ? "video" : node.asset?.type === "image" ? "image" : "table" });
+    } else {
+      const target = graphAssetTarget(node);
+      if (!target) return false;
+      selectAsset(target);
+    }
+    return true;
   }
 
   async function runMutation(key: string, action: () => Promise<unknown>, success: string): Promise<boolean> {
@@ -204,13 +232,13 @@ function LoadedAssetStage({
       await runMutation(
         `generate:${activeCharacter.id}`,
         () => api.generateCharacterImages(project.id, buildCharacterGenerationPayload(activeCharacter.id, Boolean(identityAsset?.referenceUrl))),
-        `${activeCharacter.name} 的身份板生成任务已完成。`
+        `${activeCharacter.name} 的身份板任务已提交，进度会自动更新。`
       );
     } else if (activeScene) {
       await runMutation(
         `generate:${activeScene.id}`,
         () => api.generateSceneImage(project.id, activeScene.id),
-        `${activeScene.name} 的场景图已生成并进入后续分镜参考。`
+        `${activeScene.name} 的场景图任务已提交，进度会自动更新。`
       );
     }
   }
@@ -277,7 +305,10 @@ function LoadedAssetStage({
         <div className="wb-asset-canvas">
           <header className="wb-asset-canvas__heading">
             <div><span>{mode === "character" ? "生成身份板" : activeScene?.type === "prop" ? "关键道具" : "环境场景"}</span><h1>{mediaTitle}</h1></div>
-            <small>{mediaUrl ? "当前版本 · 点击查看大图" : "等待生成"}</small>
+            <div className="wb-asset-canvas__actions">
+              <AssetGraph key={project.id} workflow={workflow} disabled={actionsBlocked} canOpen={node => node.shot ? Boolean(onStageChange) : Boolean(graphAssetTarget(node))} onOpen={openGraphNode} onRefresh={onRefresh} />
+              <ImageCompare key={`${project.id}:${activeAsset?.id ?? "none"}`} assets={workflow.assets} initialAssetId={identityAsset?.id ?? activeScene?.id} />
+            </div>
           </header>
           {message ? <InlineNotice tone="success" onDismiss={() => setMessage("")}>{message}</InlineNotice> : null}
           {error ? <InlineNotice tone="error" onDismiss={() => setError("")}>{error}</InlineNotice> : null}

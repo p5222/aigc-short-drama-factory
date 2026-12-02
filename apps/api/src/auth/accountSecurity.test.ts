@@ -136,8 +136,13 @@ test("account security binds one-time email proofs to the original PostgreSQL ac
     });
     await t.test("every stored email secret expires and plaintext codes and password hashes are absent", async () => {
       for (const key of await redis.keys(prefix + "*")) {
-        assert.ok(await redis.ttl(key) > 0);
-        const value = await redis.get(key);
+        // A secret may expire after KEYS. Read its millisecond TTL and value in
+        // one Redis execution; -1 still rejects every non-expiring secret.
+        const [ttl, value] = await redis.eval(
+          "return {redis.call('PTTL', KEYS[1]), redis.call('GET', KEYS[1]) or false}", 1, key
+        ) as [number, string | null];
+        if (value === null) assert.equal(ttl, -2);
+        else assert.ok(ttl >= 0, "Stored email secrets must have an expiry");
         assert.ok(!value?.includes(hash));
         if (key.includes(":code:")) for (const code of codes.values()) assert.ok(!value?.includes(`"${code}"`));
       }

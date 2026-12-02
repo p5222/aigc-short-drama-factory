@@ -1,0 +1,34 @@
+Upstream: https://github.com/anymouschina/TapCanvas
+Revision: 8ca4825e9d3b83e3e6c1037d692703ed4a9c5416
+Source files:
+  apps/web/src/canvas/imageCompare/ImageCompareNode.tsx
+  apps/web/src/canvas/imageCompare/imageCompareNodeData.ts
+Local adaptation:
+  apps/web/src/workbench/components/ImageCompare.tsx
+  apps/web/src/workbench/components/image-compare.css
+Scope: image comparison interactions adapted to a read-only asset dialog.
+Distribution: retain this notice in web build output under /licenses/.
+The upstream application, services, dependencies, and nested apps/new-api
+were not imported. This notice does not license those components.
+
+MIT License
+
+Copyright (c) 2025 Beq
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

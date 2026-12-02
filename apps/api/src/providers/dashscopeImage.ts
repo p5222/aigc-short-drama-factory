@@ -6,6 +6,7 @@ import { blockModelUntilNextDay, coolDownModel, getModelQuotaDecision, recordMod
 import { providerEnvApiKey } from "./credentials.js";
 import { assertProviderConnection } from "@aifilm/shared";
 import { configuredRuntime } from "./connection.js";
+import { ImageSubmissionError, recordImageRemoteTask, requestImage, withImageOperation } from "./imageSubmission.js";
 
 interface DashScopeResponse {
   output?: {
@@ -80,6 +81,9 @@ interface GeminiImageResponse {
 }
 
 export async function generateDashScopeImage(input: ImageGenerationInput): Promise<ImageGenerationResult> {
+  return withImageOperation(() => generateDashScopeImageInternal(input));
+}
+async function generateDashScopeImageInternal(input: ImageGenerationInput): Promise<ImageGenerationResult> {
   const channelId = input.provider || "dashscope-image";
   const custom = input.connection ? configuredRuntime(input, "image") : undefined;
   const apiKey = custom?.apiKey ?? (input.apiKey || providerEnvApiKey("dashscope-image"));
@@ -105,6 +109,7 @@ export async function generateDashScopeImage(input: ImageGenerationInput): Promi
         model
       };
     } catch (error) {
+      if (error instanceof ImageSubmissionError && error.outcome === "unknown") throw error;
       lastError = error;
       const fallback = await handleDashScopeImageFallbackError(model, error, channelId);
       if (fallback.shouldContinue) {
@@ -119,6 +124,9 @@ export async function generateDashScopeImage(input: ImageGenerationInput): Promi
 }
 
 export async function generateImage(input: ImageGenerationInput): Promise<ImageGenerationResult> {
+  return withImageOperation(() => generateImageInternal(input));
+}
+async function generateImageInternal(input: ImageGenerationInput): Promise<ImageGenerationResult> {
   const provider = imageProtocolAdapter(input);
 
   if (provider === "dashscope") return generateDashScopeImage(input);
@@ -152,7 +160,7 @@ async function submitDashScopeImage(
     ? dashScopeEndpoint(runtime.baseUrl, "services/aigc/text2image/image-synthesis")
     : dashScopeEndpoint(runtime.baseUrl, "services/aigc/multimodal-generation/generation");
 
-  const response = await fetch(url, {
+  const response = await requestImage(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -182,6 +190,7 @@ async function submitDashScopeImage(
   if (!data.output?.task_id) {
     throw new Error(`DashScope image response did not include image URL or task_id: ${compactJson(data)}`);
   }
+  await recordImageRemoteTask(data.output.task_id);
   const taskResult = await pollDashScopeImageTask({
     baseUrl: runtime.baseUrl,
     apiKey: runtime.apiKey,
@@ -235,7 +244,7 @@ async function generateGeminiImage(input: ImageGenerationInput): Promise<ImageGe
     const inline = image.match(/^data:([^;]+);base64,(.+)$/);
     return inline ? { type: "image", mime_type: inline[1], data: inline[2] } : { type: "image", uri: image };
   }));
-  const response = await fetch(geminiEndpoint(runtime.baseUrl, "interactions"), {
+  const response = await requestImage(geminiEndpoint(runtime.baseUrl, "interactions"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -340,7 +349,7 @@ async function generateOpenAICompatibleImage(input: ImageGenerationInput, provid
       };
     });
   } catch (error) {
-    throw new Error(formatImageFailure(error, providerName, baseUrl));
+    throw new Error(formatImageFailure(error, providerName, baseUrl), { cause: error });
   }
 }
 
@@ -701,6 +710,7 @@ function formatProviderError(error: unknown) {
 
 function formatImageFailure(error: unknown, providerName: string, baseUrl: string) {
   const message = formatProviderError(error);
+  if (error instanceof ImageSubmissionError && error.outcome === "unknown") return `${providerName}：${message}`;
   const lower = message.toLowerCase();
   if (lower.includes("timed out") || lower.includes("timeout")) {
     return `${providerName} 上游生图超时：${message}。该任务已失败记录，可稍后重试、提高 ZML_IMAGE_REQUEST_TIMEOUT_MS，或在项目模型路由切换到其他生图模型继续。`;
@@ -761,14 +771,14 @@ async function postImageJsonWithFallback({
   let lastText = "";
 
   for (const url of urls) {
-    const response = await fetchWithTimeout(url, {
+    const response = await requestImage(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
-    });
+    }, imageRequestTimeoutMs(url));
 
     lastStatus = response.status;
     lastText = await response.text().catch(() => "");
@@ -820,13 +830,13 @@ async function postImageEditWithFallback({
       form.append("image[]", blob, `reference-${index + 1}.png`);
     });
 
-    const response = await fetchWithTimeout(url, {
+    const response = await requestImage(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`
       },
       body: form
-    });
+    }, imageRequestTimeoutMs(url));
 
     lastStatus = response.status;
     lastText = await response.text().catch(() => "");
@@ -880,7 +890,7 @@ async function pollDashScopeImageTask({
     const imageUrl = data.output?.results?.find((item) => item.url)?.url;
     if (status === "SUCCEEDED" && imageUrl) return imageUrl;
     if (status === "FAILED" || status === "CANCELED") {
-      throw new Error(`DashScope image task ${status}: ${data.output?.message || data.message || compactJson(data)}`);
+      throw new ImageSubmissionError("rejected", `DashScope image task ${status}: ${data.output?.message || data.message || compactJson(data)}`);
     }
     if (imageUrl) return imageUrl;
   }

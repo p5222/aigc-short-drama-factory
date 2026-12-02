@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import test from "node:test";
-import type { ModelModality, ProviderConnection } from "@aifilm/shared";
+import type { BatchGenerationResult, ModelModality, ProviderConnection } from "@aifilm/shared";
 
 const databaseUrl = process.env.AIFILM_TEST_DATABASE_URL;
 test("saved administrator configuration drives creation, references, shots, speech and a real MP4", { skip: !databaseUrl, timeout: 240000 }, async t => {
@@ -32,6 +32,17 @@ test("saved administrator configuration drives creation, references, shots, spee
   const { handleCreateContentProject } = await import("../content/routes.js");
   const { syncContentToProduction } = await import("../content/service.js");
   const shots = await import("../db/storyboardActions.js");
+  const { executeMediaCommand } = await import("../queue/mediaProcessor.js");
+  const { mediaQueue } = await import("../queue/mediaQueue.js");
+  async function completeQueued(action: Promise<BatchGenerationResult>) {
+    const queued = await action;
+    assert.equal(queued.assetsCreated, 0);
+    let created = 0;
+    for (const task of await db.generationTask.findMany({ where: { projectId: queued.project.id, jobId: { startsWith: "media:" }, status: "pending" }, orderBy: { createdAt: "asc" } })) {
+      created += (await executeMediaCommand(task)).assetsCreated;
+    }
+    return { ...queued, assetsCreated: created };
+  }
   const { probeFfmpeg } = await import("../export/videoComposer.js");
   const { persistVideoBuffer, readStoredAsset } = await import("../storage/objectStorage.js");
   const fetchOriginal = globalThis.fetch;
@@ -177,8 +188,8 @@ test("saved administrator configuration drives creation, references, shots, spee
       })) };
       assert.equal((await shots.runProjectStoryboardTasks(projectId, userId, { mode: "director" })).assetsCreated, 2);
       assert.deepEqual((await repository.getProjectWorkflow(projectId, userId))!.storyboards.map(shot => shot.duration), [15, 15]);
-      assert.ok((await shots.generateCharacterReferenceImages(projectId, userId)).assetsCreated > 0);
-      assert.equal((await repository.runProjectImageTasks(projectId, userId)).assetsCreated, 2);
+      assert.ok((await completeQueued(shots.generateCharacterReferenceImages(projectId, userId))).assetsCreated > 0);
+      assert.equal((await completeQueued(repository.runProjectImageTasks(projectId, userId))).assetsCreated, 2);
       assert.ok(calls.filter(call => call.kind === "image").some(call => call.body.image), "shot images must carry the generated role reference");
       assert.equal(calls.filter(call => call.kind === "text").at(-1)?.key, `Bearer ${expectedTextKey}`);
     });
@@ -187,7 +198,7 @@ test("saved administrator configuration drives creation, references, shots, spee
       const source = join(root, "provider-video.mp4");
       await promisify(execFile)(ffmpeg.bin, ["-y", "-f", "lavfi", "-i", "color=c=blue:s=160x90:d=15", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", source], { timeout: 30000 });
       videoUrl = await persistVideoBuffer(await readFile(source), "upstream-fixture");
-      const generated = await repository.runProjectVideoTasks(projectId, userId);
+      const generated = await completeQueued(repository.runProjectVideoTasks(projectId, userId));
       assert.equal(generated.assetsCreated, 2, JSON.stringify(generated));
       assert.equal(calls.filter(call => call.kind === "video").length, 2);
       await assert.rejects(repository.runProjectVideoTasks(projectId, userId), /没有可生成/);
@@ -233,6 +244,8 @@ test("saved administrator configuration drives creation, references, shots, spee
     downloadMock.mock.restore(); syncBuiltinESMExports();
     if (savedRouting) await db.platformSetting.upsert({ where: { key: "routing" }, create: savedRouting as any, update: { values: savedRouting.values!, version: savedRouting.version, updatedBy: savedRouting.updatedBy, updatedAt: savedRouting.updatedAt } });
     else await db.platformSetting.deleteMany({ where: { key: "routing" } });
+    for (const task of await db.generationTask.findMany({ where: { userId } })) await (await mediaQueue.getJob(`media-${task.id}`))?.remove();
+    await mediaQueue.close();
     await db.user.deleteMany({ where: { id: userId } });
     await db.modelPrice.deleteMany({ where: { providerId: { in: Object.values(ids) } } });
     await db.modelProvider.deleteMany({ where: { id: { in: Object.values(ids) } } });

@@ -1,4 +1,5 @@
 import type { AssetItem, CharacterProfile, ProjectWorkflow, StoryboardShot } from "@aifilm/shared";
+import { resolveShotReferenceAssets } from "@aifilm/shared";
 import { renderProfiledVideoPrompt } from "../production/storyboardProfiles.js";
 import { isHistoricalAssetId } from "../db/mediaAssetIdentity.js";
 import { materializeMediaPrompt } from "../prompts/runtime.js";
@@ -330,30 +331,8 @@ export function summarizeProductionSelfCheck(pkg: StoryboardProductionPackage) {
   ];
 }
 
-function referencedAssets(shot: StoryboardShot, assetById: AssetLookup) {
-  return shot.referenceAssetIds
-    .map((assetId) => assetById.get(assetId))
-    .filter((asset): asset is NonNullable<ReturnType<AssetLookup["get"]>> => Boolean(asset?.referenceUrl || asset?.prompt || asset?.description));
-}
-
 export function resolveStoryboardReferenceAssets(workflow: ProjectWorkflow, shot: StoryboardShot, assetById = new Map(workflow.assets.map((asset) => [asset.id, asset])) as AssetLookup) {
-  const references = referencedAssets(shot, assetById);
-  const normalized = (value: string) => value.replace(/身份板|角色|关键场景|主场景|场景[:：]?/g, "").replace(/\s+/g, "").toLowerCase();
-  const add = (asset: AssetItem | undefined) => {
-    if (asset && !references.some((item) => item.id === asset.id)) references.push(asset);
-  };
-  for (const name of shot.characters ?? []) {
-    const character = workflow.characters.find((item) => normalized(name).includes(normalized(item.name)) || normalized(item.name).includes(normalized(name)));
-    if (!character) continue;
-    const candidates = workflow.assets.filter((asset) => !isHistoricalAssetId(asset.id) && asset.relatedCharacterId === character.id && (asset.type === "role" || asset.type === "role_derivative"));
-    add(candidates.find((asset) => asset.id === character.referenceAssetId && asset.referenceUrl) ?? candidates.find((asset) => asset.referenceUrl));
-  }
-  const sceneName = normalized(shot.scene ?? "");
-  const scene = workflow.assets
-    .filter((asset) => !isHistoricalAssetId(asset.id) && (asset.type === "scene" || asset.type === "prop"))
-    .find((asset) => sceneName.includes(normalized(asset.name)) || normalized(asset.name).includes(sceneName));
-  add(scene);
-  return references;
+  return resolveShotReferenceAssets(workflow, shot, assetById);
 }
 
 function referenceLabel(asset: Pick<AssetItem, "name" | "type" | "referenceUrl">) {

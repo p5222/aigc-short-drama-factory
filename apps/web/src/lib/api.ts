@@ -42,6 +42,8 @@
   Plan,
   Project,
   ProjectWorkflow,
+  ProjectCanvas,
+  SaveProjectCanvas,
   PromptTemplate,
   PromptVersion,
   ProductionPromptSummary,
@@ -607,6 +609,9 @@ export const api = {
     request<DirectorStoryboardPackage>(`/projects/${projectId}/director-storyboard/export`, { method: "POST" }),
   exportJobs: (projectId: string) => request<ExportJob[]>(`/projects/${projectId}/export/jobs`),
   downloadExportJob: (projectId: string, jobId: string) => requestBlob(`/projects/${projectId}/export/jobs/${jobId}/download`),
+  getProjectCanvas: (projectId: string) => request<ProjectCanvas>(`/projects/${projectId}/canvas`),
+  saveProjectCanvas: (projectId: string, input: SaveProjectCanvas) =>
+    request<ProjectCanvas>(`/projects/${projectId}/canvas`, { method: "PUT", body: JSON.stringify(input) }),
   saveDeliveryEdit: (projectId: string, input: { episodeNo: number; expectedRevision: number; clips: DeliveryEditClip[] }) =>
     request<DeliveryEdit>(`/projects/${projectId}/delivery-edit`, { method: "PUT", body: JSON.stringify({ ...input, clips: input.clips.map(({ shotId, sourceAssetId, inPoint, outPoint }) => ({ shotId, sourceAssetId, inPoint, outPoint })) }) }),
   quoteExport: (projectId: string, input: { type: "tts" | "subtitle" | "video_export"; storyboardIds?: string[]; deliveryEdit?: DeliveryEditReference }) =>

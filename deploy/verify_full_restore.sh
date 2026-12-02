@@ -82,16 +82,18 @@ restored_keys="$(docker exec "$prefix-redis" redis-cli --raw INFO keyspace | pyt
 test "$redis_keys" = "$restored_keys"
 # Load the RDB first, then migrate the live restored dataset to AOF.
 test "$(docker exec "$prefix-redis" redis-cli --raw CONFIG SET appendonly yes)" = OK
-# Pause restored production jobs before any worker exists. DB remains the source of truth
-# for recovering undelivered text tasks; no supplier calls can leave the internal network.
+# Pause both restored queues before any worker exists. DB remains the source of truth
+# for recovering undelivered tasks; no supplier calls can leave the internal network.
 docker run --rm -i --network "$network" --workdir /app/apps/api \
   -e DATABASE_URL=postgresql://postgres@postgres:5432/audit_api_full_dr \
   -e REDIS_URL=redis://redis:6379 "$image" node --input-type=module - <<'JS'
 import { createRequire } from "node:module";
 const require = createRequire("/app/apps/api/package.json");
 const { Queue } = require("bullmq");
-const queue = new Queue("generation", { connection: { host: "redis" } });
-await queue.pause(); await queue.close();
+for (const name of ["generation", "media"]) {
+  const queue = new Queue(name, { connection: { host: "redis" } });
+  await queue.pause(); await queue.close();
+}
 JS
 docker run --name "$prefix-web" --network none -v "$work/web:/publish" "$image" \
   sh -ec 'cp -a apps/web/dist/. /publish/' >/dev/null

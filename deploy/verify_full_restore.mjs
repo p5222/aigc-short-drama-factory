@@ -11,6 +11,7 @@ const base = process.env.DR_BASE_URL || "http://" + process.env.HOSTNAME.replace
 const reports = [];
 const connection = { host: "redis", maxRetriesPerRequest: null };
 const queue = new Queue("generation", { connection });
+const mediaQueue = new Queue("media", { connection });
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.hostname, "postgres"); assert.equal(url.pathname, "/audit_api_full_dr");
 async function request(path, token, extra = {}) {
@@ -37,6 +38,7 @@ try {
   assert.equal(ready.ok, true); assert.equal(ready.revision, process.env.DR_REVISION);
   assert.ok(Object.values(ready.checks).every(Boolean));
   assert.ok(await queue.isPaused(), "Production queue must remain paused throughout the drill");
+  assert.ok(await mediaQueue.isPaused(), "Restored media tasks must remain paused throughout the drill");
   const html = await (await request("/")).text();
   const localHtml = await fs.readFile("/app/apps/web/dist/index.html", "utf8");
   assert.equal(html, localHtml);
@@ -135,4 +137,4 @@ try {
   } finally { if (worker) await worker.close(); await loadQueue.obliterate({ force: true }); await loadQueue.close(); }
   assert.deepEqual(await finance(), before, "Restored financial totals and production tasks must remain unchanged by the drill");
   console.log(JSON.stringify({ check: "full-restore-evidence", financeUnchanged: true, finance: before[0].snapshot, reports }));
-} finally { await queue.close(); await db.$disconnect(); }
+} finally { await queue.close(); await mediaQueue.close(); await db.$disconnect(); }

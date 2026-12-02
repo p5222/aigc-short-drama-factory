@@ -26,6 +26,7 @@ import { mockCheckoutEnabled } from "./billing/checkoutPolicy.js";
 import { ContentMutationError } from "./content/contentMutation.js";
 import { activateProductionPrompt, getProductionPrompt, listProductionPrompts, previewProductionPrompt, ProductionPromptError, productionPromptActivateSchema, productionPromptPreviewSchema, productionPromptSaveSchema, saveProductionPrompt } from "./prompts/production.js";
 import { DeliveryEditError, saveDeliveryEdit } from "./db/deliveryEdit.js";
+import { CanvasError, getProjectCanvas, saveProjectCanvas } from "./db/projectCanvas.js";
 import { acceptWechatTransaction, getMembership, paymentAvailability, prepareCheckout, reconcilePayment, recoverPayments, startCheckout } from "./billing/payments.js";
 import { decryptWechatNotification, PaymentError, wechatConfig } from "./billing/wechat.js";
 import { createRateLimitMiddleware, positiveInteger, RequestRateLimiter } from "./security/rateLimit.js";
@@ -154,8 +155,11 @@ import {
 import { testImageModelConnection } from "./providers/dashscopeImage.js";
 import { testVideoModelConnection } from "./providers/video.js";
 import { listVisualPipelines, testVisualPipeline } from "./providers/visualPipelineRegistry.js";
-import { generationQueue, generationQueueEvents, queueConnection, startGenerationWorker, getGenerationWorkerReady } from "./queue/generationQueue.js";
+import { generationQueue, generationQueueEvents, queueConnection, startGenerationWorker, getGenerationWorkerReady, closeGenerationWorker } from "./queue/generationQueue.js";
+import { startMediaWorker, getMediaWorkerReady, recoverMediaDispatches, mediaQueue, closeMediaWorker } from "./queue/mediaQueue.js";
 import { enqueueCreationTask, recoverCreationDispatches } from "./queue/creationDispatch.js";
+import { generationWorkerMode } from "./queue/runtimePolicy.js";
+import { externalGenerationWorkerReady } from "./queue/workerPresence.js";
 import { syncContentToProduction } from "./content/service.js";
 import { ensureStorageBuckets, storageRoot } from "./storage/objectStorage.js";
 import { MEDIA_COOKIE, localMediaPath, isPublishedMedia, userCanReadMedia, resolveMediaSession, verifyProviderMediaUrl } from "./storage/mediaAccess.js";
@@ -994,6 +998,7 @@ app.get("/health", (_req, res) => {
 });
 
 let catalogReady = false;
+const workerMode = generationWorkerMode();
 app.get("/ready", asyncRoute(async (_req, res) => {
   const database = prisma.$queryRaw`SELECT 1`;
   const results = await Promise.allSettled([
@@ -1002,13 +1007,15 @@ app.get("/ready", asyncRoute(async (_req, res) => {
       timer.unref();
       void database.finally(() => clearTimeout(timer)).catch(() => undefined);
     })]),
-    pingRedis()
+    pingRedis(),
+    workerMode === "embedded" ? Promise.resolve(getGenerationWorkerReady() && getMediaWorkerReady())
+      : externalGenerationWorkerReady(generationQueue.client)
   ]);
   const checks = {
     database: results[0].status === "fulfilled",
     redis: results[1].status === "fulfilled",
-    worker: getGenerationWorkerReady(),
-    catalog: catalogReady
+    worker: results[2].status === "fulfilled" && results[2].value === true,
+    catalog: catalogReady && !backgroundStopping
   };
   const ok = Object.values(checks).every(Boolean);
   res.setHeader("Cache-Control", "no-store");
@@ -1740,6 +1747,13 @@ app.post("/api/projects/:id/storyboards/:shotId/tail-frame", asyncRoute(async (r
   res.json(await captureStoryboardTailFrame(paramId(req.params.id), paramId(req.params.shotId), requestUserId(req), parsed.data.frameUrl, parsed.data.sourceVideoUrl));
 }));
 
+app.get("/api/projects/:id/canvas", asyncRoute(async (req, res) => {
+  res.json(await getProjectCanvas(paramId(req.params.id), requestUserId(req)!));
+}));
+app.put("/api/projects/:id/canvas", asyncRoute(async (req, res) => {
+  res.json(await saveProjectCanvas(paramId(req.params.id), requestUserId(req)!, req.body));
+}));
+
 app.put("/api/projects/:id/delivery-edit", asyncRoute(async (req, res) => {
   const parsed = deliveryEditSaveSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json(parsed.error.flatten());
@@ -1893,12 +1907,16 @@ app.post(
   asyncRoute(async (req, res) => {
     const taskId = paramId(req.params.id);
     const userId = requestUserId(req);
-    const task = await prisma.generationTask.findFirst({ where: { id: taskId, userId } });
+    const task = await cancelTask(taskId, userId);
     if (task?.jobId) {
-      const job = await generationQueue.getJob(task.jobId);
-      await job?.remove().catch(() => undefined);
+      // Persist cancellation under the task lock before best-effort Redis removal.
+      // A racing worker reads the canceled state and cannot submit or reserve again.
+      await (async () => {
+        const job = task.jobId?.startsWith("media:") ? await mediaQueue.getJob(`media-${taskId}`) : await generationQueue.getJob(task.jobId!);
+        await job?.remove();
+      })().catch(() => undefined);
     }
-    res.json(await cancelTask(taskId, userId));
+    res.json(task);
   })
 );
 
@@ -3100,7 +3118,7 @@ app.use((error: unknown, req: express.Request, res: express.Response, _next: exp
     if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
     return res.status(error.status).json({ message: error.message, retryAfterSeconds: error.retryAfter });
   }
-  if (error instanceof RedeemOperationError || error instanceof ProductionPromptError || error instanceof CreditQueryError || error instanceof ProjectRequestError || error instanceof MediaSourceConflict || error instanceof AnnouncementScheduleError || error instanceof SupportTicketError || error instanceof ContentMutationError) return res.status(error.status).json({ message: error.message });
+  if (error instanceof CanvasError || error instanceof RedeemOperationError || error instanceof ProductionPromptError || error instanceof CreditQueryError || error instanceof ProjectRequestError || error instanceof MediaSourceConflict || error instanceof AnnouncementScheduleError || error instanceof SupportTicketError || error instanceof ContentMutationError) return res.status(error.status).json({ message: error.message });
   const message = error instanceof Error ? error.message : "服务器异常";
   const cause = error instanceof Error && "cause" in error ? (error as Error & { cause?: unknown }).cause : undefined;
   const causeMessage = cause instanceof Error ? `${cause.name}: ${cause.message}` : typeof cause === "object" && cause ? JSON.stringify(cause).slice(0, 240) : "";
@@ -3531,27 +3549,39 @@ function contentDisposition(fileName: string) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
+let backgroundStopping = false;
+const backgroundTimers = new Set<ReturnType<typeof setInterval>>();
 async function startBackgroundServices() {
   for (let attempt = 0; ; attempt += 1) {
+    if (backgroundStopping) return;
     try {
       if (!catalogReady) {
         await ensureSeedData();
         catalogReady = true;
       }
       await pingRedis();
-      await startGenerationWorker();
-      await recoverCreationDispatches();
-      const recoveryTimer = setInterval(() => {
-        void recoverCreationDispatches().catch(() => console.warn("[api] creation dispatch recovery will retry"));
-      }, 15_000);
-      recoveryTimer.unref();
+      if (backgroundStopping) return;
+      if (workerMode === "embedded") {
+        await startGenerationWorker();
+        await startMediaWorker();
+        await recoverCreationDispatches();
+        await recoverMediaDispatches();
+        const recoveryTimer = setInterval(() => {
+          void recoverCreationDispatches().catch(() => console.warn("[api] creation dispatch recovery will retry"));
+          void recoverMediaDispatches().catch(() => console.warn("[api] media dispatch recovery will retry"));
+        }, 15_000);
+        recoveryTimer.unref();
+        backgroundTimers.add(recoveryTimer);
+      }
       const paymentTimer = setInterval(() => {
         void recoverPayments().catch(() => console.warn("[api] payment reconciliation will retry"));
       }, 15_000);
       paymentTimer.unref();
-      console.log("[api] catalog and generation worker ready");
+      backgroundTimers.add(paymentTimer);
+      console.log(`[api] catalog ready; generation worker mode: ${workerMode}`);
       return;
     } catch (error) {
+      if (backgroundStopping) return;
       console.warn(`[api] background startup failed; retrying: ${formatStartupError(error)}`);
       await new Promise(resolve => setTimeout(resolve, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))));
     }
@@ -3559,8 +3589,24 @@ async function startBackgroundServices() {
 }
 
 await ensureStorageBuckets();
-void startBackgroundServices();
+const backgroundStartup = startBackgroundServices();
 
-app.listen(port, () => {
+const httpServer = app.listen(port, () => {
   console.log(`[api] http://localhost:${port}`);
 });
+
+async function shutdown() {
+  if (backgroundStopping) return;
+  backgroundStopping = true; catalogReady = false;
+  const deadline = setTimeout(() => process.exit(1), 50_000); deadline.unref();
+  const httpClosed = new Promise<void>(resolve => httpServer.close(() => resolve()));
+  await backgroundStartup;
+  for (const timer of backgroundTimers) clearInterval(timer);
+  const workers = await Promise.allSettled([closeGenerationWorker(), closeMediaWorker()]);
+  await httpClosed;
+  const services = await Promise.allSettled([generationQueue.close(), generationQueueEvents.close(), mediaQueue.close(), prisma.$disconnect()]);
+  clearTimeout(deadline);
+  process.exit(workers.some(item => item.status === "rejected") || services.some(item => item.status === "rejected") ? 1 : 0);
+}
+process.once("SIGTERM", () => { void shutdown(); });
+process.once("SIGINT", () => { void shutdown(); });

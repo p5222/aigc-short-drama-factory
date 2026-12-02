@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { taskReviewRequired } from "./taskPresentation.js";
+import { queuedMediaCancelable, taskReviewRequired } from "./taskPresentation.js";
 import { assertProviderConnection, readProviderConnection, storedProviderConnection, type ProviderConnection } from "@aifilm/shared";
 import { providerRuntimeOptions, validateProviderUrl } from "../providers/connection.js";
 import { encryptSettingSecret } from "../config/secrets.js";
@@ -37,6 +37,7 @@ import { getOrCreatePaidNarration, quoteProjectNarration } from "../export/narra
 import { assertVideoExportReady } from "../export/exportRequirements.js";
 import { probeFfmpeg } from "../export/videoComposer.js";
 import { generateImage } from "../providers/dashscopeImage.js";
+import { ImageSubmissionError } from "../providers/imageSubmission.js";
 import type { ImageGenerationResult, VideoGenerationResult } from "../providers/types.js";
 import { generateVideo, queryVideoTaskResult, videoBillingInput, videoRuntimeSnapshot } from "../providers/video.js";
 import { persistImageBuffer, persistImageReference, persistVideoReference, readStoredAsset } from "../storage/objectStorage.js";
@@ -1389,7 +1390,9 @@ export async function runProjectImageTasks(
   const unitCredits = await resolveImageCreditPerShot(provider, model, size, quality);
   const estimatedCredits = (nineGrid ? 1 : shots.length) * unitCredits;
   const source = captureMediaSource(workflow, "image", shots.map(shot => shot.id));
-  return runMediaTask({ userId, projectId, projectName: workflow.project.name, type: "image", scope: "image", provider, model, estimatedCredits, source, title: nineGrid ? "九宫格分镜图生成" : "分镜图生成" }, async (billing) => {
+  return runMediaTask({ userId, projectId, projectName: workflow.project.name, type: "image", scope: "image", provider, model, estimatedCredits, source, title: nineGrid ? "九宫格分镜图生成" : "分镜图生成",
+    queue: { command: { kind: "images", options }, result: task => ({ project: workflow.project, task: mapTask(task), assetsCreated: 0, message: "图片任务已排队，可离开页面后查看结果。" }) }
+  }, async (billing) => {
     const definition = await resolveProductionPrompt("storyboard_first_frame");
     await recordAppliedPrompt(billing.taskId, definition);
     const successes: Array<{ shot: StoryboardShot; url: string }> = [];
@@ -1403,7 +1406,7 @@ export async function runProjectImageTasks(
       }
       if (successes.length !== shots.length) throw new Error("九宫格图片裁切数量不完整，请重试。");
     } else {
-      await Promise.all(shots.map(async (shot, index) => {
+      for (const [index, shot] of shots.entries()) {
         try {
           const result = await generateImage({
             prompt: buildStoryboardFirstFramePrompt({ workflow, shot, assetById, definition }),
@@ -1416,8 +1419,12 @@ export async function runProjectImageTasks(
           const source = result.imageUrl || createSvgDataUrl(`镜头 ${shot.shotNo}`, shot.pictureDesc, workflow.project.artStyle);
           const url = await persistImageReference(source, `shot-${projectId}-${shot.shotNo}`);
           successes.push({ shot, url: url || source });
-        } catch (error) { failures.push(`镜头 ${shot.shotNo}：${error instanceof Error ? error.message : "生成失败"}`); }
-      }));
+          await billing.checkpoint({ savedImages: successes.map(item => ({ shotId: item.shot.id, url: item.url })) });
+        } catch (error) {
+          if (!(error instanceof ImageSubmissionError) || error.outcome !== "rejected") throw error;
+          failures.push(`镜头 ${shot.shotNo}：${error.message}`);
+        }
+      }
     }
     if (!successes.length) throw new Error(failures.join("；") || "未生成可用图片");
     const billed = (nineGrid ? 1 : successes.length) * unitCredits;
@@ -1464,7 +1471,8 @@ export async function runProjectVideoTasks(
         userId, projectId, projectName: workflow.project.name, type: "video", scope: `video:${shot.id}`,
         title: `镜头 ${shot.episodeNo}-${shot.shotNo} 视频生成`, provider, model,
         estimatedCredits, billingInput, resume: true,
-        source: captureMediaSource(workflow, "video", [shot.id])
+        source: captureMediaSource(workflow, "video", [shot.id]),
+        queue: { command: { kind: "video", shotId: shot.id, regenerate }, result: task => ({ task: mapTask(task), created: 0 }) }
       }, async (billing) => {
         let checkpoint = mediaCheckpoint(billing.task);
         const runtimeProvider = typeof checkpoint.provider === "string" ? checkpoint.provider : provider;
@@ -1487,7 +1495,7 @@ export async function runProjectVideoTasks(
         } else {
           const definition = await resolveProductionPrompt("shot_motion");
           await recordAppliedPrompt(billing.taskId, definition);
-          checkpoint = { ...checkpoint, submissionStarted: true, provider: runtimeProvider, model: runtimeModel, shotId: shot.id,
+          checkpoint = { ...checkpoint, provider: runtimeProvider, model: runtimeModel, shotId: shot.id,
             connection: runtimeOptions.connection, baseUrl: runtimeOptions.baseUrl };
           await billing.checkpoint(checkpoint);
           generated = await generateVideo({
@@ -1502,7 +1510,8 @@ export async function runProjectVideoTasks(
         }
         if (!generated.videoUrl) {
           const definitiveFailure = ["failed", "canceled"].includes(generated.status)
-            && ["auth", "config", "provider_failed", "canceled", "no_output"].includes(generated.failureCategory ?? "");
+            && (["provider_failed", "canceled", "no_output"].includes(generated.failureCategory ?? "")
+              || (!checkpoint.remoteTaskId && ["auth", "config"].includes(generated.failureCategory ?? "")));
           if (definitiveFailure) {
             const failed = await billing.complete(0, async () => ({ created: 0 }), { status: "failed", errorReason: generated.message || "上游任务失败，积分已释放。" });
             return { task: mapTask(failed.task), created: 0 };
@@ -1527,7 +1536,7 @@ export async function runProjectVideoTasks(
   const refreshed = await getProjectWorkflow(projectId, userId);
   return { project: refreshed!.project, task: outcomes[outcomes.length - 1]!.task,
     assetsCreated: outcomes.reduce((sum, result) => sum + result.created, 0),
-    message: [...errors, candidates.length > shots.length ? `本次处理 ${shots.length} 个镜头，其余可继续提交。` : "", outcomes.some((result) => result.task.status === "pending") ? "上游视频仍在生成；积分保持冻结，再次点击生成会查询原任务，不会重复提交。" : ""].filter(Boolean).join("；") };
+    message: [...errors, candidates.length > shots.length ? `本次处理 ${shots.length} 个镜头，其余可继续提交。` : "", outcomes.some((result) => result.task.status === "pending") ? "视频任务已保存，系统将自动更新进度；结果待核对的任务不会重复提交。" : ""].filter(Boolean).join("；") };
 }
 
 async function resolveVideoCreditPerSecond(provider: string, model: string) {
@@ -1882,10 +1891,10 @@ export async function retryTask(taskId: string, userId = DEMO_USER_ID, input?: C
 export async function cancelTask(taskId: string, userId = DEMO_USER_ID) {
   return mapTask(await prisma.$transaction(async (tx) => {
     const { task } = await lockTaskCredits(tx, taskId, userId);
-    if (/^(content|media):/.test(task.jobId ?? "")) throw new Error("此生成正在独立处理中，请在对应创作步骤查看结果或重试");
+    if (task.status === "canceled") return task;
+    if (/^(content|media):/.test(task.jobId ?? "") && !queuedMediaCancelable(task)) throw new Error("此生成已开始处理或结果待核对，不能取消；请在对应创作步骤查看结果。");
     if (creationNeedsReview(task)) throw new Error("请求已提交或结果待核对，请联系管理员确认后结束任务。");
     if (task.status === "succeeded") throw new Error("已成功任务不能取消");
-    if (task.status === "canceled") return task;
     const release = await releaseTaskCredits(tx, { taskId, userId, description: "任务取消，退回本任务未消耗冻结积分" });
     return tx.generationTask.update({
       where: { id: taskId },

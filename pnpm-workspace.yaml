@@ -4,9 +4,13 @@ packages:
 overrides:
   # Security fixes retained until upstream dependency ranges include them.
   "@prisma/config>deepmerge-ts": "8.0.0"
+  # GHSA-7589-6fvf-x4pw: Prisma 6 pins the affected Effect 3.21.0.
+  "@prisma/config>effect": "3.22.1"
   body-parser: "^2.4.0"
   browserslist: "^4.28.7"
   postcss-selector-parser: "^7.1.6"
+  # Stay within the 4.x API; keep legacy 2.x consumers on their existing range.
+  "picomatch@^4": "4.0.7"
 onlyBuiltDependencies:
   - "@prisma/client"
   - "@prisma/engines"
