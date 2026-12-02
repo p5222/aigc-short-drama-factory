@@ -21,12 +21,18 @@ const token = crypto.randomBytes(32).toString("hex");
 const provider = `worker-fixture-${crypto.randomUUID()}`, model = "worker-image-v1";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lm1sAAAAASUVORK5CYII=";
 let calls = 0, active = 0, peak = 0, hold = false;
+let releaseFirstWave;
+const firstWave = new Promise(resolve => { releaseFirstWave = resolve; });
 const fixture = createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/images/generations") { res.writeHead(404).end(); return; }
   for await (const _chunk of req) { /* Consume the real adapter request. */ }
   calls++; active++; peak = Math.max(peak, active);
   res.once("close", () => { active--; });
   if (hold) return;
+  // Keep the first request open until the second lane reaches the provider.
+  // A short response delay alone makes peak overlap depend on CI scheduling.
+  if (active >= 2) releaseFirstWave();
+  if (calls <= 2) await firstWave;
   await delay(350);
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ data: [{ b64_json: png }] }));
@@ -119,10 +125,11 @@ try {
   const workerB = start("worker", { GENERATION_WORKER_HEALTH_PORT: "4090" });
   await until(async () => await workerReady(4089) && await workerReady(4090), "Both worker processes must become ready");
   await until(async () => (await ready())?.ok, "API must recognize same-revision workers");
+  assert.equal(await mediaQueue.getGlobalConcurrency(), 2);
+  await until(() => peak >= 2, "Two provider requests must overlap at the shared concurrency limit", 30_000);
   await until(async () => await db.generationTask.count({ where: { userId, status: "succeeded" } }) === 12,
     "Both workers must finish the original queued tasks", 120_000);
   assert.equal(calls, 12); assert.equal(peak, 2);
-  assert.equal(await mediaQueue.getGlobalConcurrency(), 2);
   assert.equal((await db.creditAccount.findUniqueOrThrow({ where: { userId } })).frozenBalance, 0);
   summary.replicas = 2; summary.delivered = 12; summary.duplicateRequests = 8; summary.peakSupplierConcurrency = peak;
   await stop(workerA); await stop(workerB);
