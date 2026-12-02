@@ -7,6 +7,7 @@ import { providerEnvApiKey } from "./credentials.js";
 import { assertProviderConnection } from "@aifilm/shared";
 import { configuredRuntime } from "./connection.js";
 import { ImageSubmissionError, recordImageRemoteTask, requestImage, withImageOperation } from "./imageSubmission.js";
+import { mediaExecution } from "../queue/mediaExecution.js";
 
 interface DashScopeResponse {
   output?: {
@@ -666,6 +667,10 @@ function currentFallbackImageModel(provider?: string) {
 const imageProviderQueues = new Map<string, Promise<unknown>>();
 
 async function withImageProviderQueue<T>(key: string, providerName: string, action: () => Promise<T>): Promise<T> {
+  // Durable jobs already occupy BullMQ's shared concurrency slots and acquire
+  // the shared paid-submission budget. A second local queue can strand both
+  // slots in one process while serializing their actual supplier requests.
+  if (mediaExecution.getStore()) return retryRateLimitedImageRequest(providerName, action);
   const previous = imageProviderQueues.get(key)?.catch(() => undefined) ?? Promise.resolve();
   const run = previous.then(() => retryRateLimitedImageRequest(providerName, action));
   let tracked: Promise<void>;
@@ -693,7 +698,7 @@ async function retryRateLimitedImageRequest<T>(providerName: string, action: () 
 
   if (isImageRateLimitError(lastError)) {
     throw new Error(
-      `${providerName} 上游并发额度限制：当前账号同一时间可执行的 GPT Image 生图任务已满。系统已串行排队并自动重试，仍被 429 拒绝；请稍后重试、降低连续点击频率，或在 ZML 中转站升级/释放并发额度。原始错误：${formatProviderError(lastError)}`
+      `${providerName} 上游并发额度限制：当前账号同一时间可执行的 GPT Image 生图任务已满。任务已排队并自动重试，仍被 429 拒绝；请稍后重试、降低连续点击频率，或在 ZML 中转站升级/释放并发额度。原始错误：${formatProviderError(lastError)}`
     );
   }
   throw lastError;
