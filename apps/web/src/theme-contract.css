@@ -111,63 +111,6 @@
   background: var(--ui-accent-soft) !important;
 }
 
-/* Public authentication remains visually stable while workbench themes switch. */
-.cine-auth-card,
-.cine-admin-login-card {
-  color: #f1f4f6;
-  border-color: rgba(255, 255, 255, .16) !important;
-  background: rgba(20, 24, 28, .94) !important;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, .32) !important;
-}
-
-.cine-auth-card :is(h1, h2, strong),
-.cine-admin-login-card :is(h1, h2, strong) { color: #f1f4f6; }
-.cine-auth-card :is(p, small, label > span),
-.cine-admin-login-card :is(p, small, label > span) { color: #b7c0c8; }
-
-.cine-auth-input {
-  color: #f1f4f6 !important;
-  border-color: #3a454e !important;
-  background: #171b20 !important;
-}
-
-.cine-auth-input input {
-  color: #f1f4f6 !important;
-  background: transparent !important;
-}
-
-.cine-auth-input input::placeholder { color: #85919b !important; }
-.cine-auth-card .cine-auth-brand h2,
-.cine-auth-card .cine-logo-text span,
-.cine-auth-card .cine-auth-field > span,
-.cine-auth-card .cine-auth-input input,
-.cine-auth-card .cine-form-options span,
-.cine-auth-card .cine-agree-row span,
-.cine-auth-card .cine-auth-bottom > span {
-  color: #f1f4f6 !important;
-}
-.cine-auth-card .cine-auth-brand p,
-.cine-auth-card .cine-auth-bottom small,
-.cine-auth-card .cine-form-options button { color: #bfc8cf !important; }
-.cine-auth-card .cine-auth-input input::placeholder { color: #9aa6af !important; }
-.cine-auth-card .cine-password-toggle { color: #c4cdd3 !important; }
-.cine-auth-card .cine-password-toggle:hover {
-  color: #5ee0d3 !important;
-  background: rgba(94, 224, 211, .1) !important;
-}
-.cine-auth-input:focus-within {
-  border-color: #5ee0d3 !important;
-  box-shadow: 0 0 0 3px rgba(94, 224, 211, .16) !important;
-}
-
-.cine-submit-button {
-  color: #072b28 !important;
-  background: #2ec4b6 !important;
-  box-shadow: none !important;
-}
-
-.cine-submit-button:hover { background: #43d0c3 !important; }
-
 .dashboard-action-page { gap: 20px !important; }
 .dashboard-action-header {
   display: flex;

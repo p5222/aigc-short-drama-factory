@@ -10,7 +10,7 @@
 .cine-home-page .nav-logo > small { margin: 0; }
 .cine-home-page .cine-logo-text > small,
 .cine-admin-login-card .cine-logo-text > small { color: inherit; font: 400 9px/1 Georgia, "Times New Roman", serif; letter-spacing: .22em; opacity: .8; }
-.cine-admin-login-card .cine-logo-text { display: grid; gap: 8px; color: #123d37; }
+.cine-admin-login-card .cine-logo-text { display: grid; gap: 8px; color: var(--studio-brand-ink); }
 .creator-auth-wordmark { color: var(--studio-brand-ink); }
 .creator-auth-wordmark > .studio-wordmark { color: var(--studio-brand-ink); }
 .admin-product .adm-brand > .studio-wordmark { color: var(--studio-brand-ink); }
