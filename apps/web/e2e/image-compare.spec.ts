@@ -193,6 +193,72 @@ test("canvas load failure stays read-only until explicit recovery", async ({ pag
   expect(writes).toEqual([]);
 });
 
+for (const kind of ["image", "video"] as const) test(`canvas confirms just the selected shot and re-reads ${kind} after a changed quote`, async ({ page }) => {
+  const writes = await setup(page, false, true);
+  const projectId = "compare-fixture", shotId = "shot-12";
+  const path = `/projects/${projectId}/storyboards/${shotId}/production`;
+  const approvals: unknown[] = [];
+  let reads = 0;
+  await page.route(`**/api${path}`, async route => {
+    if (route.request().method() === "POST") {
+      approvals.push(route.request().postDataJSON());
+      if (approvals.length === 1) return route.fulfill({ status: 409, json: { message: "报价已变化" } });
+      return route.fulfill({ json: { id: "confirmed-task", status: "pending" } });
+    }
+    reads++;
+    return route.fulfill({ json: { state: "ready", projectId, shotId, kind, provider: "测试渠道", model: "模型 A",
+      specification: kind === "video" ? "5 秒 · 720P" : "1K 方图", availableCredits: 100,
+      firstFrameUrl: kind === "video" ? "/media/cineart-home/desert_poster.jpg" : undefined,
+      maximumCredits: reads === 1 ? 27 : 30, revision: (reads === 1 ? "a" : "b").repeat(64) } });
+  });
+  await page.getByRole("button", { name: "素材画布", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "素材画布" });
+  await dialog.getByRole("searchbox").fill("1-1-13");
+  const production = dialog.getByRole("group", { name: "镜头 1-1-13制作" });
+  await production.getByRole("button", { name: "制作这一镜" }).click();
+  await expect(production).toContainText("最多 27 积分");
+  await expect(production).toContainText("模型 A");
+  if (kind === "video") await expect(production.getByRole("img", { name: "本次视频使用的首帧" })).toBeVisible();
+  if (process.env.PLAYWRIGHT_SCREENSHOT_DIR && kind === "video") await dialog.screenshot({ path: `${process.env.PLAYWRIGHT_SCREENSHOT_DIR}/canvas-shot-quote-${test.info().project.name}.png` });
+  const accept = production.getByRole("button", { name: kind === "image" ? "确认生成首帧" : "确认生成视频" });
+  expect(approvals).toEqual([]);
+  await accept.click();
+  await expect(production).toContainText("报价已变化");
+  await expect(accept).toHaveCount(0);
+  await production.getByRole("button", { name: "重新报价" }).click();
+  await expect(production).toContainText("最多 30 积分");
+  expect(approvals).toHaveLength(1);
+  await accept.click();
+  await expect(production).toContainText("任务已提交");
+  expect(approvals).toEqual([{ kind, revision: "a".repeat(64), maximumCredits: 27 }, { kind, revision: "b".repeat(64), maximumCredits: 30 }]);
+  expect(writes).toEqual([]); // No project route writes or batch endpoints.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
+});
+
+test("canvas drops an abandoned quote and only reads after an uncertain submission", async ({ page }) => {
+  const writes = await setup(page, true, true);
+  let posts = 0;
+  await page.route("**/api/**/storyboards/*/production", route => {
+    const shotId = new URL(route.request().url()).pathname.split("/").at(-2);
+    if (route.request().method() === "POST") { posts++; return route.abort("failed"); }
+    return route.fulfill({ json: posts ? { projectId: "compare-fixture", shotId, state: "blocked", message: "原任务结果待核对" } :
+      { state: "ready", projectId: "compare-fixture", shotId, kind: "image", provider: "测试渠道", model: "A", specification: "1K",
+        availableCredits: 80, maximumCredits: 15, revision: "a".repeat(64) } });
+  });
+  await page.getByRole("button", { name: "素材画布", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "素材画布" });
+  await dialog.getByRole("button", { name: "制作这一镜" }).click();
+  await expect(dialog.getByRole("button", { name: "确认生成首帧" })).toBeVisible();
+  await dialog.getByRole("searchbox").fill("1-1-13");
+  await expect(dialog.getByRole("button", { name: "确认生成首帧" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "制作这一镜" }).click();
+  await dialog.getByRole("button", { name: "确认生成首帧" }).click();
+  await dialog.getByRole("button", { name: "核对任务状态" }).click();
+  await expect(dialog).toContainText("原任务结果待核对");
+  await expect(dialog.getByRole("button", { name: "确认生成首帧" })).toHaveCount(0);
+  expect(posts).toBe(1); expect(writes).toEqual([]);
+});
+
 test("manual reference removal persists and adding a reference stays an explicit draft until save", async ({ page, isMobile }) => {
   const writes = await setup(page, false, true, "save");
   await page.getByRole("button", { name: "素材画布", exact: true }).click();

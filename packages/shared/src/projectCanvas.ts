@@ -27,3 +27,9 @@ export interface SaveProjectCanvas {
 // Output images and continuity frames have separate dependency rules.
 // Canvas connections edit only the established character/environment inputs.
 export const canvasReferenceTypes = ["role", "role_derivative", "role_reference", "scene", "prop"] as const;
+
+export type ShotProductionConfirmation = { kind: "image" | "video"; revision: string; maximumCredits: number };
+export type ShotProductionQuote = { projectId: string; shotId: string } & (
+  | ({ state: "ready"; provider: string; model: string; specification: string; availableCredits: number; firstFrameUrl?: string } & ShotProductionConfirmation)
+  | { state: "complete" | "waiting" | "blocked"; message: string }
+);

@@ -78,15 +78,20 @@ export function readMediaSource(value: unknown): MediaSourceSnapshot | undefined
   return source as MediaSourceSnapshot;
 }
 
-export async function mediaSourceIsCurrent(tx: Prisma.TransactionClient, userId: string, source: MediaSourceSnapshot): Promise<boolean> {
-  const [project, shots, assets, characters] = await Promise.all([
-    tx.project.findFirst({ where: { id: source.projectId, userId } }),
-    tx.storyboard.findMany({ where: { projectId: source.projectId }, orderBy: [{ episodeNo: "asc" }, { sceneNo: "asc" }, { shotNo: "asc" }] }),
-    tx.asset.findMany({ where: { projectId: source.projectId }, orderBy: { createdAt: "asc" } }),
-    tx.character.findMany({ where: { projectId: source.projectId }, orderBy: { createdAt: "asc" } })
+export async function loadMediaWorkflow(tx: Prisma.TransactionClient, userId: string, projectId: string) {
+  const project = await tx.project.findFirst({ where: { id: projectId, userId } });
+  if (!project) return null;
+  const [shots, assets, characters] = await Promise.all([
+    tx.storyboard.findMany({ where: { projectId }, orderBy: [{ episodeNo: "asc" }, { sceneNo: "asc" }, { shotNo: "asc" }] }),
+    tx.asset.findMany({ where: { projectId }, orderBy: { createdAt: "asc" } }),
+    tx.character.findMany({ where: { projectId }, orderBy: { createdAt: "asc" } })
   ]);
-  if (!project) return false;
-  const workflow = { project: mapProject(project), storyboards: shots.map(mapStoryboard), assets: assets.map(mapAsset), characters: characters.map(mapCharacter) } as ProjectWorkflow;
+  return { project: mapProject(project), storyboards: shots.map(mapStoryboard), assets: assets.map(mapAsset), characters: characters.map(mapCharacter) } as ProjectWorkflow;
+}
+
+export async function mediaSourceIsCurrent(tx: Prisma.TransactionClient, userId: string, source: MediaSourceSnapshot): Promise<boolean> {
+  const workflow = await loadMediaWorkflow(tx, userId, source.projectId);
+  if (!workflow) return false;
   try { return (source.kind === "reference" ? captureReferenceSource(workflow, source.assetIds!) : captureMediaSource(workflow, source.kind, source.shotIds)).inputFingerprint === source.inputFingerprint; }
   catch (error) { if (error instanceof MediaSourceConflict) return false; throw error; }
 }

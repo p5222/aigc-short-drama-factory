@@ -45,6 +45,12 @@ export async function archiveCurrentAsset(tx: Prisma.TransactionClient, projectI
   await archiveAssetRecord(tx, asset, reason);
 }
 
+export function inheritsShotTail(child: { id: string; continuitySourceShotId?: string | null; firstFrameAssetId?: string | null },
+  parent: { id: string; lastFrameAssetId?: string | null }) {
+  return child.id !== parent.id && (child.continuitySourceShotId === parent.id
+    || Boolean(child.firstFrameAssetId && (child.firstFrameAssetId === `tailframe_${parent.id}` || child.firstFrameAssetId === parent.lastFrameAssetId)));
+}
+
 /** Invalidate only actual inheritance descendants, using the pre-edit relationship graph. */
 export async function invalidateShotMedia(tx: Prisma.TransactionClient, projectId: string, shotIds: string[], options: { includeImages?: boolean; reason: string }): Promise<{ shotIds: string[] }> {
   const shots = await tx.storyboard.findMany({
@@ -63,9 +69,8 @@ export async function invalidateShotMedia(tx: Prisma.TransactionClient, projectI
     if (visited.has(id)) continue;
     visited.add(id);
     const shot = byId.get(id)!;
-    const tailIds = new Set([`tailframe_${id}`, ...(shot.lastFrameAssetId ? [shot.lastFrameAssetId] : [])]);
     for (const child of shots) {
-      if (child.id === id || !(child.continuitySourceShotId === id || (child.firstFrameAssetId && tailIds.has(child.firstFrameAssetId)))) continue;
+      if (!inheritsShotTail(child, shot)) continue;
       invalidateImages.add(child.id);
       if (!visited.has(child.id)) pending.push(child.id);
     }

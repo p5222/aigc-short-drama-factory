@@ -9,6 +9,7 @@ const AssetGraphEditor = lazy(() => import("./AssetGraphEditor"));
 export type AssetGraphProps = {
   workflow: ProjectWorkflow;
   disabled?: boolean;
+  hasReferenceDraft?: boolean;
   canOpen: (node: AssetGraphNode) => boolean;
   onOpen: (node: AssetGraphNode) => boolean | void;
   onRefresh: (projectId: string) => Promise<ProjectWorkflow>;

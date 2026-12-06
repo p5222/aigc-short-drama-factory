@@ -12,7 +12,7 @@ import { hasImageExposure, imageSubmissions, withImageSubmissionGuard } from "..
 import { mediaConfigurationFingerprint, mediaExecution, mediaFingerprint, readMediaCommand, type MediaCommand } from "../queue/mediaExecution.js";
 import { acquireMediaSubmission } from "../queue/mediaSubmissionBudget.js";
 
-type MediaTaskInput = {
+export type MediaTaskInput = {
   userId: string; projectId: string; projectName: string; type: string; scope: string;
   provider: string; model: string; estimatedCredits: number; title: string; resume?: boolean; source?: MediaSourceSnapshot;
   billingInput?: BillingUsage;
@@ -48,6 +48,28 @@ export function mediaCheckpoint(task: Pick<GenerationTask, "errorReason">): Reco
     const parsed = JSON.parse(task.errorReason ?? "{}");
     return parsed?.kind === "media_checkpoint" && parsed.metadata && typeof parsed.metadata === "object" ? parsed.metadata : {};
   } catch { return {}; }
+}
+
+export function blocksMediaScope(other: { type: string; jobId: string | null }, type: string, jobId: string) {
+  return !(type === "video" && jobId.startsWith("media:video:") && other.type === "video" && other.jobId?.startsWith("media:video:") && other.jobId !== jobId);
+}
+
+/** Caller holds the project lifecycle lock and has admitted the exact source.
+ * Task, frozen credits and durable queue command commit together. */
+export async function createMediaReservation(tx: Prisma.TransactionClient, input: MediaTaskInput, options: {
+  id?: string; command?: MediaCommand; configurationFingerprint?: string; leaseId?: string
+}) {
+  const { command } = options;
+  const created = await tx.generationTask.create({ data: {
+    id: options.id ?? `task_${crypto.randomUUID()}`, userId: input.userId, projectId: input.projectId,
+    projectName: input.projectName, type: input.type, title: input.title, provider: input.provider,
+    model: input.model, estimatedCredits: input.estimatedCredits, status: command ? "pending" : "running", progress: command ? 0 : 10, jobId: `media:${input.scope}`,
+    ...((input.source || input.billingInput || command) ? { requestPayload: { kind: "media_source", ...(input.source ? { source: JSON.parse(JSON.stringify(input.source)) } : {}), ...(input.billingInput ? { billingInput: JSON.parse(JSON.stringify(input.billingInput)) } : {}),
+      ...(command ? { queueCommand: JSON.parse(JSON.stringify(command)), configurationFingerprint: options.configurationFingerprint ?? await mediaConfigurationFingerprint(tx, input.provider, input.model) } : {}) } } : {}),
+    errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: command ? { queued: true } : { leaseId: options.leaseId } })
+  } });
+  await reserveTaskCredits(tx, { taskId: created.id, userId: input.userId });
+  return tx.generationTask.findUniqueOrThrow({ where: { id: created.id } });
 }
 
 /** Durable reservation + lease for request-driven media work. Remote videos keep
@@ -95,7 +117,7 @@ export async function runMediaTask<T>(input: MediaTaskInput & { queue?: { comman
       select: { type: true, jobId: true }
     });
     // Independent video shots may render together. Source-changing modalities are exclusive.
-    if (active.some(other => !(input.type === "video" && jobId.startsWith("media:video:") && other.type === "video" && other.jobId?.startsWith("media:video:") && other.jobId !== jobId))) {
+    if (active.some(other => blocksMediaScope(other, input.type, jobId))) {
       throw new MediaSourceConflict("项目有其他生成任务正在使用素材，请等待完成后再更换生成阶段。");
     }
     if (existing) {
@@ -133,16 +155,7 @@ export async function runMediaTask<T>(input: MediaTaskInput & { queue?: { comman
       throw new MediaSourceConflict("镜头或参考素材已变化，请刷新后重新确认生成。");
     }
     if (input.source) await assertIndependentImageBatch(tx, input.source);
-    const created = await tx.generationTask.create({ data: {
-      id: `task_${crypto.randomUUID()}`, userId: input.userId, projectId: input.projectId,
-      projectName: input.projectName, type: input.type, title: input.title, provider: input.provider,
-      model: input.model, estimatedCredits: input.estimatedCredits, status: queued ? "pending" : "running", progress: queued ? 0 : 10, jobId,
-      ...((input.source || input.billingInput || input.queue) ? { requestPayload: { kind: "media_source", ...(input.source ? { source: JSON.parse(JSON.stringify(input.source)) } : {}), ...(input.billingInput ? { billingInput: JSON.parse(JSON.stringify(input.billingInput)) } : {}),
-        ...(input.queue ? { queueCommand: JSON.parse(JSON.stringify(input.queue.command)), configurationFingerprint: await mediaConfigurationFingerprint(tx, input.provider, input.model) } : {}) } } : {}),
-      errorReason: JSON.stringify({ kind: "media_checkpoint", metadata: queued ? { queued: true } : { leaseId } })
-    } });
-    await reserveTaskCredits(tx, { taskId: created.id, userId: input.userId });
-    return tx.generationTask.findUniqueOrThrow({ where: { id: created.id } });
+    return createMediaReservation(tx, input, { command: input.queue?.command, leaseId });
   });
   if (queued) {
     // The database is the durable outbox; Redis outages do not lose or duplicate

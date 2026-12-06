@@ -43,6 +43,8 @@
   Project,
   ProjectWorkflow,
   ProjectCanvas,
+  ShotProductionQuote,
+  ShotProductionConfirmation,
   SaveProjectCanvas,
   PromptTemplate,
   PromptVersion,
@@ -610,6 +612,11 @@ export const api = {
   exportJobs: (projectId: string) => request<ExportJob[]>(`/projects/${projectId}/export/jobs`),
   downloadExportJob: (projectId: string, jobId: string) => requestBlob(`/projects/${projectId}/export/jobs/${jobId}/download`),
   getProjectCanvas: (projectId: string) => request<ProjectCanvas>(`/projects/${projectId}/canvas`),
+  quoteShotProduction: (projectId: string, shotId: string) =>
+    request<ShotProductionQuote>(`/projects/${encodeURIComponent(projectId)}/storyboards/${encodeURIComponent(shotId)}/production`),
+  submitShotProduction: (projectId: string, shotId: string, confirmation: ShotProductionConfirmation) =>
+    request<GenerationTask>(`/projects/${encodeURIComponent(projectId)}/storyboards/${encodeURIComponent(shotId)}/production`,
+      { method: "POST", body: JSON.stringify(confirmation) }),
   saveProjectCanvas: (projectId: string, input: SaveProjectCanvas) =>
     request<ProjectCanvas>(`/projects/${projectId}/canvas`, { method: "PUT", body: JSON.stringify(input) }),
   saveDeliveryEdit: (projectId: string, input: { episodeNo: number; expectedRevision: number; clips: DeliveryEditClip[] }) =>

@@ -30,6 +30,7 @@ import { CanvasError, getProjectCanvas, saveProjectCanvas } from "./db/projectCa
 import { acceptWechatTransaction, getMembership, paymentAvailability, prepareCheckout, reconcilePayment, recoverPayments, startCheckout } from "./billing/payments.js";
 import { decryptWechatNotification, PaymentError, wechatConfig } from "./billing/wechat.js";
 import { createRateLimitMiddleware, positiveInteger, RequestRateLimiter } from "./security/rateLimit.js";
+import { quoteShotProduction, submitShotProduction } from "./db/shotProduction.js";
 import { ensureSeedData, DEMO_USER_ID } from "./db/seed.js";
 import { adminUserPageQuery } from "./db/adminUserQuery.js";
 import { exportRedeemCodes, listRedeemBatchPage, listRedeemCodePage, lookupRedeemReceipt, RedeemOperationError, redeemBatchPageSchema, redeemBatchStatusSchema, redeemBulkStatusSchema, redeemCodePageSchema, redeemHistoryQuerySchema, setRedeemBatchStatus, setRedeemCodeStatuses } from "./db/redeemOperations.js";
@@ -1682,6 +1683,17 @@ app.post(
     res.json(await runProjectImageTasks(paramId(req.params.id), requestUserId(req), parsed.data));
   })
 );
+
+app.get("/api/projects/:id/storyboards/:shotId/production", asyncRoute(async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await quoteShotProduction(paramId(req.params.id), paramId(req.params.shotId), requestUserId(req)!));
+}));
+app.post("/api/projects/:id/storyboards/:shotId/production", asyncRoute(async (req, res) => {
+  const parsed = z.object({ kind: z.enum(["image", "video"]), revision: z.string().regex(/^[a-f0-9]{64}$/),
+    maximumCredits: z.number().int().min(0).max(2147483647) }).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json(parsed.error.flatten());
+  res.json(await submitShotProduction(paramId(req.params.id), paramId(req.params.shotId), requestUserId(req)!, parsed.data));
+}));
 
 app.post(
   "/api/projects/:id/videos/generate",
