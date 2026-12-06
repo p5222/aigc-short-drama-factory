@@ -63,6 +63,24 @@ test("durable media scheduling preserves submissions, reservations and recovery"
     await db.modelProvider.create({ data: { id: provider, name: "Queue fixture", modality: "image", models: [model], enabled: true,
       baseUrl: "https://media-queue-fixture.invalid/v1", apiKey: "fixture-only", capability: { connection: { protocol: "openai-image" } }, costHint: "test" } });
     await db.modelPrice.create({ data: { id: `${provider}_price`, providerId: provider, providerName: "Queue fixture", modality: "image", model, unit: "image", unitCredits: 5 } });
+    await t.test("confirmed canvas frame delivers only the second of two shots and settles its approved maximum", async () => {
+      const f = await fixture(), before = calls;
+      const [first, second] = [`${f.projectId}_1`, `${f.projectId}_2`] as const;
+      await db.storyboard.createMany({ data: [first, second].map((id, i) => ({
+        id, projectId: f.projectId, episodeNo: 1, sceneNo: 1, shotNo: i + 1, duration: 5, shotSize: "", cameraAngle: "", cameraMovement: "",
+        characters: [], scene: "", pictureDesc: "Room", dialogue: "", voiceOver: "", environmentSound: "", soundEffect: "",
+        imagePrompt: "Room", videoPrompt: "", referenceAssetIds: [], referenceMode: "manual", status: "pending"
+      })) });
+      const { quoteShotProduction, submitShotProduction } = await import("../db/shotProduction.js");
+      const q = await quoteShotProduction(f.projectId, second, f.userId); assert.equal(q.state, "ready"); assert.equal(q.kind, "image");
+      const task = await submitShotProduction(f.projectId, second, f.userId, { kind: q.kind, revision: q.revision, maximumCredits: q.maximumCredits });
+      jobs.push(`media-${task.id}`); assert.equal(calls, before);
+      const finished = await processTask(task.id);
+      assert.equal(finished.status, "succeeded"); assert.equal(finished.finalCredits, q.maximumCredits); assert.equal(calls, before + 1);
+      assert.equal(await db.asset.count({ where: { id: `image_${first}` } }), 0);
+      assert.ok((await db.asset.findUniqueOrThrow({ where: { id: `image_${second}` } })).referenceUrl);
+      assert.equal((await f.account()).frozenBalance, 0);
+    });
     await t.test("concurrent requests reserve once, enqueue once and return before any paid call", async () => {
       const f = await fixture(), before = calls;
       const [a, b] = await Promise.all([f.submit(), f.submit()]);

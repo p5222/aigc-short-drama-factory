@@ -306,7 +306,7 @@ function LoadedAssetStage({
           <header className="wb-asset-canvas__heading">
             <div><span>{mode === "character" ? "生成身份板" : activeScene?.type === "prop" ? "关键道具" : "环境场景"}</span><h1>{mediaTitle}</h1></div>
             <div className="wb-asset-canvas__actions">
-              <AssetGraph key={project.id} workflow={workflow} disabled={actionsBlocked} canOpen={node => node.shot ? Boolean(onStageChange) : Boolean(graphAssetTarget(node))} onOpen={openGraphNode} onRefresh={onRefresh} />
+              <AssetGraph key={project.id} workflow={workflow} disabled={actionsBlocked} hasReferenceDraft={Object.values(referenceDrafts).some(value => value.trim())} canOpen={node => node.shot ? Boolean(onStageChange) : Boolean(graphAssetTarget(node))} onOpen={openGraphNode} onRefresh={onRefresh} />
               <ImageCompare key={`${project.id}:${activeAsset?.id ?? "none"}`} assets={workflow.assets} initialAssetId={identityAsset?.id ?? activeScene?.id} />
             </div>
           </header>

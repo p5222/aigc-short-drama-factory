@@ -41,7 +41,7 @@ test("video queue polls the same remote task and separates unknown submissions f
     if (mode === "query500") return new Response("query failed", { status: 500 });
     return new Response(JSON.stringify({ status: "succeeded", content: { video_url: videoUrl } }));
   };
-  async function fixture() {
+  async function fixture(fromCanvas = false) {
     const userId = `video_queue_${randomUUID()}`, projectId = `project_${randomUUID()}`, shotId = `shot_${randomUUID()}`, provider = `video-${randomUUID()}`;
     users.push(userId); providers.push(provider);
     await db.user.create({ data: { id: userId, name: "Video queue fixture", credit: { create: { id: `credit_${userId}`, balance: 1000 } } } });
@@ -54,7 +54,12 @@ test("video queue polls the same remote task and separates unknown submissions f
       environmentSound: "", soundEffect: "", imagePrompt: "", videoPrompt: "Static view", referenceAssetIds: [], status: "succeeded" } });
     await db.asset.create({ data: { id: `image_${shotId}`, projectId, type: "image", name: "Frame", description: "", prompt: "",
       referenceUrl: "data:image/png;base64,aW1hZ2U=", status: "succeeded" } });
-    const result = await runProjectVideoTasks(projectId, userId, { storyboardIds: [shotId] });
+    const result = fromCanvas ? await (async () => {
+      const { quoteShotProduction, submitShotProduction } = await import("../db/shotProduction.js");
+      const q = await quoteShotProduction(projectId, shotId, userId);
+      assert.equal(q.state, "ready"); assert.equal(q.kind, "video"); assert.equal(q.maximumCredits, 10);
+      return { task: await submitShotProduction(projectId, shotId, userId, { revision: q.revision, kind: q.kind, maximumCredits: q.maximumCredits }) };
+    })() : await runProjectVideoTasks(projectId, userId, { storyboardIds: [shotId] });
     const jobId = `media-${result.task.id}`; jobs.push(jobId);
     return { userId, projectId, shotId, provider, result, jobId,
       task: () => db.generationTask.findUniqueOrThrow({ where: { id: result.task.id } }),
@@ -69,9 +74,9 @@ test("video queue polls the same remote task and separates unknown submissions f
   }
   try {
     await events.waitUntilReady();
-    await t.test("delayed polling survives query failure and preserves the original quote", async () => {
+    await t.test("a confirmed canvas video survives delayed query failure and preserves the original quote", async () => {
       mode = "pending";
-      const f = await fixture(), firstDelay = delayed(f.jobId);
+      const f = await fixture(true), firstDelay = delayed(f.jobId);
       await queue.startMediaWorker();
       await firstDelay;
       assert.equal(submissions, 1); assert.equal(queries, 0);

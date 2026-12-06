@@ -8,6 +8,28 @@ import { ensureFunding, spendFunding } from "./funding.js";
 type TaskCreditInput = { taskId: string; userId: string; description?: string; attemptId?: string };
 export type TaskCreditMutation = { applied: boolean; credits: number; reservedCredits: number };
 
+/** Read-only counterpart of the reservation. Keep membership, margin floor and
+ * usage normalization identical on the quote screen and in the ledger. */
+export async function quoteTaskReservation(tx: Prisma.TransactionClient, task: {
+  userId: string; provider: string; model: string; type: string; estimatedCredits: number; requestPayload?: unknown
+}): Promise<TaskBillingQuote> {
+  const price = await tx.modelPrice.findFirst({ where: { providerId: task.provider, model: task.model, enabled: true,
+    ...(["image", "video"].includes(task.type) ? { modality: task.type } : {}) } });
+  const rule = readCostRule(price?.billing);
+  const policy = await creditPolicy(tx);
+  const membership = await activeMembership(tx, task.userId);
+  const discountPercent = rule && policy.protectMargin ? 0 : membership?.discountPercent ?? 0;
+  const estimate = discountedCredits(task.estimatedCredits, discountPercent);
+  let estimatedUsage = (task.requestPayload as { billingInput?: BillingUsage } | null)?.billingInput;
+  if (!estimatedUsage && rule && rule.kind !== "tokens") {
+    const sampleCredits = calculateOfficialCredits(rule, officialSampleUsage(rule), policy).listCredits;
+    const quantity = sampleCredits ? Math.max(1, Math.floor(task.estimatedCredits / sampleCredits)) : 0;
+    estimatedUsage = rule.kind === "image" ? { images: quantity } : rule.kind === "second" ? { seconds: quantity } : undefined;
+  }
+  return { version: 1, mode: rule ? "official" : "manual", rule, policy, model: task.model, provider: task.provider,
+    maximumCredits: estimate, listCredits: task.estimatedCredits, payableCredits: estimate, discountPercent, estimatedUsage, quotedAt: new Date().toISOString() };
+}
+
 function creditAmount(value: number, name: string) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${name}必须是非负整数`);
   return value;
@@ -57,26 +79,10 @@ export async function reserveTaskCredits(tx: Prisma.TransactionClient, input: Ta
     } });
   }
   if (!task.billingQuote && reservedCredits === 0) {
-    const price = await tx.modelPrice.findFirst({ where: { providerId: task.provider, model: task.model, enabled: true } });
-    const rule = readCostRule(price?.billing);
-    const policy = await creditPolicy(tx);
-    const membership = await activeMembership(tx, input.userId);
-    // With automatic costs + margin protection, membership savings are limited
-    // by the cost floor. Manual prices retain their existing membership benefit.
-    const discountPercent = rule && policy.protectMargin ? 0 : membership?.discountPercent ?? 0;
-    estimate = discountedCredits(task.estimatedCredits, discountPercent);
-    const payload = task.requestPayload as { billingInput?: BillingUsage } | null;
-    let estimatedUsage = payload?.billingInput;
-    if (!estimatedUsage && rule && rule.kind !== "tokens") {
-      const sampleCredits = calculateOfficialCredits(rule, officialSampleUsage(rule), policy).listCredits;
-      const quantity = sampleCredits ? Math.max(1, Math.floor(task.estimatedCredits / sampleCredits)) : 0;
-      estimatedUsage = rule.kind === "image" ? { images: quantity } : rule.kind === "second" ? { seconds: quantity } : undefined;
-    }
-    const quote: TaskBillingQuote = { version: 1, mode: rule ? "official" : "manual", rule,
-      policy, model: task.model, provider: task.provider, maximumCredits: estimate,
-      listCredits: task.estimatedCredits, payableCredits: estimate, discountPercent, estimatedUsage, quotedAt: new Date().toISOString() };
+    const quote = await quoteTaskReservation(tx, task);
+    estimate = quote.maximumCredits;
     await tx.generationTask.update({ where: { id: task.id }, data: {
-      billingQuote: JSON.parse(JSON.stringify(quote)), billingDiscountPercent: discountPercent
+      billingQuote: JSON.parse(JSON.stringify(quote)), billingDiscountPercent: quote.discountPercent
     } });
   } else if (task.billingQuote) estimate = (task.billingQuote as unknown as TaskBillingQuote).maximumCredits;
   if (ledgerBalance < 0) throw new Error("历史任务退款记录异常，请联系管理员核对后重试");

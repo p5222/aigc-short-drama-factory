@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { HttpError } from "../../lib/httpClient";
 import { buildAssetGraph, graphNodeSize, type AssetGraphNode } from "./assetGraphModel";
 import type { AssetGraphProps } from "./AssetGraph";
+import { CanvasShotProduction } from "./CanvasShotProduction";
 import "@xyflow/react/dist/style.css";
 
 type FlowNode = Node<{ node: AssetGraphNode; editable: boolean }, "asset">;
@@ -21,7 +22,7 @@ const nodeTypes = { asset: AssetNode };
 const usableReference = (asset: AssetGraphNode["asset"]) => Boolean(asset && !asset.isHistorical && asset.status === "succeeded" && asset.referenceUrl && (canvasReferenceTypes as readonly string[]).includes(asset.type));
 const message = (error: unknown) => error instanceof Error ? error.message : "画布操作失败，请重试。";
 
-export default function AssetGraphEditor({ workflow, disabled, canOpen, onOpen, onRefresh, guard }: AssetGraphProps & {
+export default function AssetGraphEditor({ workflow, disabled, hasReferenceDraft, canOpen, onOpen, onRefresh, guard }: AssetGraphProps & {
   guard: RefObject<{ dirty: boolean; busy: boolean }>;
 }) {
   const [page, setPage] = useState(0);
@@ -31,7 +32,9 @@ export default function AssetGraphEditor({ workflow, disabled, canOpen, onOpen, 
   const [layout, setLayout] = useState<CanvasLayout>({ positions: {} });
   const [edits, setEdits] = useState<Record<string, CanvasReferenceEdit>>({});
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const busy = saving || writing;
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -126,7 +129,7 @@ export default function AssetGraphEditor({ workflow, disabled, canOpen, onOpen, 
   function zoom(value: number) { setViewport(current => ({ ...current, zoom: Math.max(0.1, Math.min(2, Math.round(value * 100) / 100)) })); }
   return <div className="wb-asset-graph" aria-busy={busy}>
     <div className="wb-asset-graph__toolbar">
-      <input type="search" aria-label="搜索镜头或参考素材" placeholder="搜索镜头或参考素材" value={query} onChange={event => { setQuery(event.target.value); setPage(0); setSelectedId(""); }} />
+      <input type="search" aria-label="搜索镜头或参考素材" placeholder="搜索镜头或参考素材" disabled={writing} value={query} onChange={event => { setQuery(event.target.value); setPage(0); setSelectedId(""); }} />
       <div className="wb-asset-graph__controls" role="group" aria-label="画布缩放">
         <button type="button" aria-label="缩小画布" disabled={viewport.zoom <= 0.1} onClick={() => zoom(viewport.zoom - 0.1)}><Minus aria-hidden="true" /></button>
         <output aria-label="画布缩放比例">{Math.round(viewport.zoom * 100)}%</output>
@@ -149,7 +152,7 @@ export default function AssetGraphEditor({ workflow, disabled, canOpen, onOpen, 
           }}
           minZoom={0.1} maxZoom={2} nodeExtent={[[-100_000, -100_000], [100_000, 100_000]]}
           nodesDraggable={editable} nodesConnectable={editable} edgesReconnectable={false}
-          deleteKeyCode={null} onNodeClick={(_, node) => setSelectedId(node.id)}
+          deleteKeyCode={null} onNodeClick={(_, node) => { if (!writing) setSelectedId(node.id); }}
           onNodesChange={changes => {
             const updated = changes.applyTo(nodes);
             const moved = updated.filter(node => {
@@ -161,7 +164,7 @@ export default function AssetGraphEditor({ workflow, disabled, canOpen, onOpen, 
               setDirty(true); setNotice("");
             }
             const newSelection = updated.find(node => node.selected && node.id !== selected?.id);
-            if (newSelection) setSelectedId(newSelection.id);
+            if (newSelection && !writing) setSelectedId(newSelection.id);
           }}
           isValidConnection={validConnection} onConnect={connection => {
             if (!validConnection(connection)) return;
@@ -185,14 +188,20 @@ export default function AssetGraphEditor({ workflow, disabled, canOpen, onOpen, 
             onClick={() => changeReferences(selected.shot!.id, selected.shot!.referenceAssetIds.filter(ref => ref !== id))}><Unlink aria-hidden="true" />{workflow.assets.find(asset => asset.id === id)?.name ?? id}</button>)}
         </div> : null}
       </div>
-      {canOpen(selected) ? <button type="button" className="wb-secondary-button" disabled={disabled || busy || blocked} onClick={() => onOpen(selected)}>{selected.shot ? "打开分镜" : "打开素材"}</button> : null}
+      <div className="wb-asset-graph__actions">
+        {selected.kind === "shot" && selected.shot && saved && !blocked ? dirty || hasReferenceDraft ?
+          <small>保存或放弃草稿后可制作这一镜。</small> :
+          <CanvasShotProduction key={selected.id} projectId={workflow.project.id} shotId={selected.shot.id} label={selected.title}
+            disabled={Boolean(disabled || saving)} setWriting={value => { guard.current.busy = value; setWriting(value); }} refresh={() => onRefresh(workflow.project.id)} /> : null}
+        {canOpen(selected) ? <button type="button" className="wb-secondary-button" disabled={disabled || busy || blocked} onClick={() => onOpen(selected)}>{selected.shot ? "打开分镜" : "打开素材"}</button> : null}
+      </div>
     </section> : null}
     <nav className="wb-asset-graph__pagination" aria-label="画布分页">
       <span>{graph.totalShots} 个镜头{dirty ? " · 未保存" : ""}</span>
       {dirty ? <button type="button" className="wb-secondary-button wb-asset-graph__download" onClick={downloadDraft}>下载草稿</button> : null}
-      <button type="button" aria-label="上一页画布" disabled={graph.page === 0} onClick={() => { setPage(graph.page - 1); setSelectedId(""); setViewport(current => ({ ...current, x: 0, y: 0 })); }}><ChevronLeft aria-hidden="true" /></button>
+      <button type="button" aria-label="上一页画布" disabled={writing || graph.page === 0} onClick={() => { setPage(graph.page - 1); setSelectedId(""); setViewport(current => ({ ...current, x: 0, y: 0 })); }}><ChevronLeft aria-hidden="true" /></button>
       <output aria-live="polite">{graph.page + 1} / {graph.pageCount}</output>
-      <button type="button" aria-label="下一页画布" disabled={graph.page >= graph.pageCount - 1} onClick={() => { setPage(graph.page + 1); setSelectedId(""); setViewport(current => ({ ...current, x: 0, y: 0 })); }}><ChevronRight aria-hidden="true" /></button>
+      <button type="button" aria-label="下一页画布" disabled={writing || graph.page >= graph.pageCount - 1} onClick={() => { setPage(graph.page + 1); setSelectedId(""); setViewport(current => ({ ...current, x: 0, y: 0 })); }}><ChevronRight aria-hidden="true" /></button>
     </nav>
   </div>;
 }
