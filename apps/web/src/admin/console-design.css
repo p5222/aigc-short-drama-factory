@@ -8,9 +8,9 @@
 .admin-shop-handoff span { color: var(--adm-muted); font-size: 12px; }
 @media (max-width: 640px) { .admin-shop-handoff { flex-wrap: wrap; gap: 12px; }.admin-shop-handoff > div { flex-basis: calc(100% - 34px); } }
 .adm-shell.admin-product {
-  --adm-bg: #f9fafb;
+  --adm-bg: #f4f5f1;
   --adm-surface: #fff;
-  --adm-surface-2: #f9fafb;
+  --adm-surface-2: #f7f8f5;
   --adm-text: #111827;
   --adm-muted: #626a78;
   --adm-border: #e5e7eb;
@@ -35,7 +35,7 @@
   --ds-focus-ring: #0d9488;
   --ds-radius-control: 8px;
   --ds-radius-surface: 12px;
-  --console-shadow: 0 1px 2px rgb(0 0 0 / 3%);
+  --console-shadow: 0 1px 2px rgb(15 34 26 / 4%), 0 7px 24px rgb(15 34 26 / 4%);
   --ds-font-body: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   grid-template-columns: 256px minmax(0, 1fr);
   font: 400 14px/1.6 var(--ds-font-body);
@@ -72,7 +72,7 @@
 .admin-product .adm-nav-group h2 { margin: 0 0 8px; padding: 0 12px; font-size: 12px; font-weight: 600; letter-spacing: .05em; }
 .admin-product .adm-nav-group button { height: 42px; margin: 2px 0; padding: 0 17px; gap: 12px; border-radius: 12px; font-size: 14px; font-weight: 500; transition: background-color 150ms, color 150ms; }
 .admin-product .adm-nav-group button svg { flex: 0 0 18px; width: 18px; height: 18px; stroke-width: 1.7; }
-.admin-product .adm-nav-group button.is-active { background: var(--adm-accent-soft); color: var(--adm-accent); font-weight: 600; }
+.admin-product .adm-nav-group button.is-active { background: var(--adm-accent-soft); color: var(--adm-accent); font-weight: 650; box-shadow: inset 3px 0 var(--adm-accent); }
 .admin-product .adm-sidebar-foot { display: grid; gap: 12px; margin: 0; padding: 16px; background: var(--adm-surface); }
 .adm-admin-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .adm-admin-avatar { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 12px; color: var(--adm-accent); background: var(--adm-accent-soft); }
@@ -82,7 +82,7 @@
 .adm-collapse-toggle, .adm-collapsed-search { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--adm-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .adm-collapse-toggle:hover, .adm-collapsed-search:hover { background: var(--adm-surface-2); color: var(--adm-text); }
 .adm-collapse-toggle > svg:last-child { margin-left: auto; }
-.admin-product .adm-topbar { height: 64px; padding: 0 24px; }
+.admin-product .adm-topbar { height: 64px; padding: 0 24px; border-bottom: 1px solid var(--adm-border); }
 .admin-product .adm-location { align-items: center; gap: 12px; font-size: 13px; }
 .admin-product .adm-topbar-actions { align-items: center; gap: 10px; }
 .admin-product .adm-content { padding: 24px; max-width: 1920px; }

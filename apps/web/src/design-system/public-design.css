@@ -1,38 +1,115 @@
-/* Public layout: one creation action and one user-controlled example. */
-.public-home { min-height: 100dvh; display: flex; flex-direction: column; color: var(--ds-text-primary); background: var(--ds-bg-canvas); }
-.public-home-nav { display: flex; align-items: center; gap: 36px; width: min(1120px, 100%); min-height: 88px; margin: 0 auto; padding: 16px 32px; box-sizing: border-box; }
-.public-home-logo { display: flex; border: 0; padding: 6px 0; background: transparent; color: var(--ds-text-primary); cursor: pointer; }
-.public-home-links, .public-home-actions { display: flex; align-items: center; gap: 20px; }
-.public-home-links > button { padding: 12px 0; border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-size: 14px; cursor: pointer; }
-.public-home-links > button[aria-current] { color: var(--ds-text-primary); }
-.public-home-actions { margin-left: auto; gap: 16px; }
-.public-home-actions select { min-height: 44px; max-width: 100px; border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-size: 13px; }
+/* The studio entrance uses the demo footage as the stage, not as a card. */
+.public-home {
+  --reel-ink: #f8f6ee;
+  --reel-mint: #bcebd2;
+  --reel-side: clamp(24px, 5.6vw, 100px);
+  min-height: 100dvh; display: flex; flex-direction: column; position: relative;
+  color: var(--ds-text-primary); background: var(--ds-bg-canvas);
+}
+.public-home-nav {
+  display: flex; align-items: center; gap: clamp(24px, 4vw, 64px); width: 100%; min-height: 76px;
+  padding: 10px var(--reel-side); box-sizing: border-box; position: relative; z-index: 2;
+  border-bottom: 1px solid var(--ds-border-divider); background: var(--ds-bg-shell);
+}
+.public-home[data-public-view="home"] .public-home-nav {
+  position: absolute; inset: 0 0 auto; color: var(--reel-ink);
+  border-color: rgb(255 255 255 / 19%); background: rgb(11 23 21 / 44%);
+}
+.public-home-logo {
+  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+  border: 0; padding: 6px 0; background: transparent; color: inherit; cursor: pointer;
+}
+.public-home-logo span {
+  border-inline-start: 1px solid currentColor; padding-inline-start: 12px;
+  text-align: left; font: 600 9px/1.35 var(--ds-font-code); letter-spacing: .15em;
+}
+.public-home-links, .public-home-actions { display: flex; align-items: center; gap: clamp(12px, 2vw, 28px); }
+.public-home-links > button {
+  position: relative; min-height: 44px; padding: 8px 0; border: 0;
+  background: transparent; color: inherit; font: 500 14px/1.4 var(--ds-font-body); white-space: nowrap; cursor: pointer;
+}
+.public-home-links > button[aria-current]::after {
+  content: ""; position: absolute; inset: auto 0 2px; height: 2px; background: var(--ds-action-primary);
+}
+.public-home[data-public-view="home"] .public-home-links > button[aria-current]::after { background: var(--reel-mint); }
+.public-home-actions { margin-inline-start: auto; gap: 14px; }
+.public-home-language { display: flex; align-items: center; gap: 5px; }
+.public-home-actions select { min-height: 44px; max-width: 94px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; }
 .public-home-actions select option { background: var(--ds-bg-surface); color: var(--ds-text-primary); }
-.public-home-content { width: min(1040px, 100%); margin: 0 auto; padding: 72px 32px 40px; box-sizing: border-box; }
-.public-home-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 44px; }
-.public-home-heading h1 { margin: 0; font-size: clamp(32px, 4.5vw, 54px); font-weight: 550; letter-spacing: -.045em; line-height: 1.2; }
-.public-home-heading .primary-button { gap: 24px; min-height: 46px; padding-inline: 20px; flex-shrink: 0; box-shadow: none; }
-.public-home-example { margin: 0; }
-.public-home-example video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #17191a; border-radius: 12px; }
-.public-home-example figcaption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding-top: 16px; }
-.public-home-example figcaption > span { color: var(--ds-text-muted); font-size: 12px; }
-.public-home-example figcaption > div { display: flex; gap: 4px; flex-wrap: wrap; }
-.public-home-example figcaption button { min-height: 40px; padding: 8px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ds-text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
-.public-home-example figcaption button[aria-pressed="true"] { color: var(--ds-action-primary); background: var(--ds-action-soft); }
-.public-home-media-error { display: flex; align-items: center; gap: 20px; padding-top: 16px; font-size: 13px; }
-.public-home-footer { margin-top: auto; padding: 32px 24px; text-align: center; color: var(--ds-text-muted); font-size: 11px; line-height: 1.8; }
+.public-home-login, .public-home-start, .public-home-explore, .public-home-play {
+  display: inline-flex; justify-content: center; align-items: center; gap: 10px; min-height: 44px; padding: 0 15px;
+  border: 1px solid var(--ds-border-strong); border-radius: 8px; background: transparent; color: inherit;
+  font: 650 14px/1.3 var(--ds-font-body); white-space: nowrap; cursor: pointer;
+}
+.public-home[data-public-view="home"] .public-home-login, .public-home-explore, .public-home-play { border-color: rgb(248 246 238 / 42%); background: rgb(10 22 19 / 54%); }
+.public-home-content {
+  position: relative; isolation: isolate; min-height: 100svh; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+  padding: 108px var(--reel-side) clamp(26px, 4vh, 56px); box-sizing: border-box; color: var(--reel-ink); background: #0d1b18;
+}
+.public-home-media { position: absolute; inset: 0; overflow: hidden; z-index: -1; }
+.public-home-media :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% center; }
+.public-home-media video { opacity: 0; }
+.public-home-media video[data-ready="true"] { opacity: 1; }
+.public-home-media::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgb(6 17 15 / 88%), rgb(7 18 16 / 62%) 35%, transparent 75%),
+              linear-gradient(0deg, rgb(6 17 15 / 96%), rgb(7 18 16 / 52%) 20%, transparent 48%, rgb(6 17 15 / 57%) 100%);
+}
+.public-home-heading { align-self: center; max-width: 680px; padding-block: clamp(36px, 7vh, 100px); }
+.public-home-edition { display: inline-flex; align-items: center; gap: 11px; color: var(--reel-mint); font-size: 13px; font-weight: 650; letter-spacing: .15em; }
+.public-home-edition > span { display: block; width: 24px; height: 1px; background: currentColor; }
+.public-home-heading h1 {
+  margin: 16px 0; color: inherit; font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  font-size: clamp(62px, 8vw, 126px); font-weight: 700; line-height: 1.08; letter-spacing: -.06em;
+  text-wrap: balance; text-shadow: 0 3px 25px rgb(0 0 0 / 28%);
+}
+.public-home-heading p { max-width: 370px; margin: 0; color: #f0f1e8; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.8; text-wrap: pretty; }
+.public-home-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.public-home-start, .public-home-explore { min-height: 54px; padding-inline: 19px; gap: 14px; }
+.public-home-start { background: var(--reel-mint); color: #112c23; border-color: var(--reel-mint); box-shadow: 0 6px 24px rgb(0 0 0 / 26%); }
+.public-home-start:hover { background: #d7f6e6; border-color: #d7f6e6; }
+.public-home-content :is(.public-home-explore, .public-home-play):hover, .public-home[data-public-view="home"] .public-home-login:hover { background: #34463d; }
+.public-home-reel { min-width: 0; border-top: 1px solid rgb(248 246 238 / 25%); padding-top: 10px; }
+.public-home-reel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.public-home-reel-label { display: flex; align-items: baseline; gap: 12px; font-size: 13px; font-weight: 650; letter-spacing: .1em; }
+.public-home-reel-label small { color: var(--reel-mint); font: 500 12px/1.35 var(--ds-font-code); }
+.public-home-play { width: 44px; padding: 0; }
+.public-home-filmstrip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(6px, 1.1vw, 16px); }
+.public-home-filmstrip button {
+  display: flex; position: relative; isolation: isolate; overflow: hidden; align-items: end;
+  min-height: clamp(66px, 9vh, 102px); text-align: start; padding: 10px 12px;
+  border: 1px solid rgb(248 246 238 / 32%); border-radius: 9px; background: #152a24; color: var(--reel-ink);
+  font: 650 13px/1.4 var(--ds-font-body); cursor: pointer;
+}
+.public-home-filmstrip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .72; z-index: -2; }
+.public-home-filmstrip button::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, #06100e 4%, rgb(6 16 14 / 8%) 100%); z-index: -1; }
+.public-home-filmstrip span { display: flex; align-items: baseline; gap: 8px; }
+.public-home-filmstrip small { color: var(--reel-mint); font: 500 11px/1 var(--ds-font-code); }
+.public-home-filmstrip button:is(:hover, [aria-pressed="true"]) { border-color: var(--reel-mint); }
+.public-home-filmstrip button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--reel-mint); }
+.public-home-filmstrip button[aria-pressed="true"] img { opacity: 1; }
+.public-home-footer { margin-top: auto; padding: 24px; text-align: center; color: var(--ds-text-muted); font-size: 11px; line-height: 1.8; }
+.public-home[data-public-view="home"] .public-home-footer { color: #ccd6cd; background: #0b1715; }
 .public-home-footer a { color: inherit; text-decoration: none; }
-.public-home :is(button, select, a, video):focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 4px; }
-.public-studio-page .public-studio-toolbar h2 { font-weight: 550; letter-spacing: -.04em; }
-.public-studio-page .public-studio-grid article { border-radius: 12px; overflow: hidden; }
-.public-studio-page .public-studio-empty { border-radius: 12px; padding: 48px 32px; }
-@media (max-width: 640px) {
-  .public-home-nav { padding: 16px 20px; gap: 20px; flex-wrap: wrap; }
-  .public-home-links { order: 3; width: 100%; border-bottom: 1px solid var(--ds-border-default); gap: 24px; }
-  .public-home-actions { gap: 12px; }
-  .public-home-content { padding: 40px 20px 24px; }
-  .public-home-heading { align-items: start; flex-direction: column; gap: 24px; margin-bottom: 32px; }
-  .public-home-example figcaption { gap: 8px; }
-  .public-home-example figcaption > div { margin-left: -12px; }
-  .public-home-footer { padding: 32px 20px 24px; }
+.public-home :is(button, select, a):focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 3px; }
+.public-home[data-public-view="home"] :is(button, select, a):focus-visible { outline-color: var(--reel-mint); }
+.public-studio-page .public-studio-toolbar h2 { font-weight: 650; letter-spacing: -.035em; }
+.public-studio-page .public-studio-grid article { border-radius: 14px; overflow: hidden; }
+.public-studio-page .public-studio-empty { border-radius: 14px; padding: 48px 32px; }
+@media (max-width: 660px) {
+  .public-home { --reel-side: 18px; }
+  .public-home-nav { flex-wrap: wrap; gap: 0 12px; padding-block: 8px; }
+  .public-home-logo span { display: none; }
+  .public-home-links { order: 3; width: 100%; gap: 22px; }
+  .public-home-actions { gap: 10px; }
+  .public-home-content { padding-top: 118px; }
+  .public-home-heading { padding-block: clamp(25px, 6vh, 75px); }
+  .public-home-heading h1 { font-size: clamp(48px, 13vw, 72px); }
+  .public-home-media :is(img, video) { object-position: 60% center; }
+  .public-home-media::after { background: linear-gradient(90deg, rgb(6 17 15 / 77%), rgb(7 18 16 / 27%)), linear-gradient(0deg, #06110f, transparent 58%, rgb(6 17 15 / 36%)); }
+  .public-home-filmstrip { grid-template-columns: repeat(5, minmax(100px, 1fr)); overflow-x: auto; padding: 4px; margin-inline: -4px; scrollbar-color: #79958a transparent; }
+  .public-home-filmstrip button { min-height: 66px; padding-inline: 8px; font-size: 12px; }
+  .public-home-filmstrip span { gap: 5px; }
+  .public-home-cta { margin-top: 22px; gap: 8px; }
+  .public-home-start, .public-home-explore { min-height: 48px; padding-inline: 12px; gap: 8px; }
 }

@@ -60,9 +60,9 @@
   grid-template-columns: 248px minmax(0,1fr);
   font-family: var(--ds-font-body);
   -webkit-font-smoothing: antialiased;
-  --studio-shadow: 0 1px 2px rgb(20 25 22 / 3%), 0 8px 28px rgb(20 25 22 / 2%);
+  --studio-shadow: 0 1px 2px rgb(11 27 22 / 4%), 0 8px 26px rgb(11 27 22 / 5%);
 }
-:root .app-shell.product-shell .sidebar { width: 248px; padding: 24px 16px !important; }
+:root .app-shell.product-shell .sidebar { width: 248px; padding: 24px 16px !important; border-inline-end-color: var(--ds-border-default); background-image: linear-gradient(180deg, color-mix(in srgb, var(--ds-action-soft) 52%, transparent), transparent 210px); }
 :root .app-shell.product-shell .brand { gap: 12px; padding: 0 8px 28px !important; }
 :root .app-shell.product-shell .brand-mark { width: 38px; height: 38px; flex-basis: 38px; border-radius: 12px; }
 :root .app-shell.product-shell .brand strong { font-size: 20px !important; letter-spacing: .02em; }
@@ -74,13 +74,13 @@
 :root .app-shell.product-shell .nav-item { height: 42px; min-height: 42px; border-radius: 10px; padding: 0 13px; gap: 12px; }
 :root .app-shell.product-shell .credit-card { margin-top: 12px; padding: 18px 8px 0 !important; gap: 6px 8px; }
 :root .app-shell.product-shell .credit-card > strong { font-size: 23px !important; }
-:root .app-shell.product-shell .topbar { height: 72px; min-height: 72px; padding: 0 36px; background: var(--ds-bg-shell) !important; }
+:root .app-shell.product-shell .topbar { height: 72px; min-height: 72px; padding: 0 36px; background: var(--ds-bg-shell) !important; border-bottom-color: var(--ds-border-default); }
 :root .app-shell.product-shell .crumb { gap: 14px; }
 :root .app-shell.product-shell .creator-search { max-width: 320px; }
 :root .app-shell.product-shell .search-box { border-radius: 10px; height: 38px; }
 :root .app-shell.product-shell .creator-avatar { border: 0; width: 30px; height: 30px; flex-basis: 30px; }
 :root .app-shell.product-shell .page-stack { padding: 36px 40px 48px; gap: 28px; background: var(--ds-bg-canvas) !important; color: var(--ds-text-primary); }
-:root .app-shell.product-shell :is(.row-title, .dashboard-action-header) h1 { font-size: 29px !important; font-weight: 600 !important; letter-spacing: -.7px; line-height: 1.4; }
+:root .app-shell.product-shell :is(.row-title, .dashboard-action-header) h1 { font-size: clamp(29px, 3.3vw, 43px) !important; font-weight: 680 !important; letter-spacing: -.045em; line-height: 1.25; }
 :root .app-shell.product-shell :is(.row-title, .dashboard-action-header) p { margin-top: 10px; font-size: 14px; color: var(--ds-text-muted) !important; }
 :root .app-shell.product-shell .section-kicker { margin-bottom: 10px; font-size: 10px; letter-spacing: .14em; }
 :root .app-shell.product-shell .ui-page-heading h1 { font-size: 28px; font-weight: 600; }
@@ -90,17 +90,25 @@
 :root .app-shell.product-shell :is(.primary-button, .ghost-button) { min-height: 40px; padding: 10px 16px; font-weight: 550 !important; }
 :root .app-shell.product-shell :is(.primary-button, .ghost-button) svg { stroke-width: 1.8; }
 .app-shell.product-shell :is(.primary-button, .ghost-button, .nav-item, .project-card, .dashboard-project-list > button) { transition: background-color 160ms, border-color 160ms, color 160ms, box-shadow 160ms; }
-.workbench-resume { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 30px 32px; border: 1px solid color-mix(in srgb,var(--ds-action-primary) 20%,var(--ds-border-default)); border-radius: 18px; background: var(--ds-action-soft); color: var(--ds-text-primary); }
+.workbench-resume {
+  display: flex; align-items: center; justify-content: space-between; gap: 28px;
+  padding: 36px 38px; border: 1px solid #36564a; border-radius: 18px;
+  --resume-ink: #f4f6eb; --resume-accent: #bcebd2; color: var(--resume-ink);
+  background: radial-gradient(ellipse at 100% 0%, #345e50, transparent 68%),
+              repeating-linear-gradient(115deg, transparent 0 52px, rgb(217 244 227 / 6%) 53px, transparent 54px 104px), #132c26;
+  box-shadow: 0 10px 28px rgb(13 34 27 / 16%);
+}
 .workbench-resume-copy { min-width: 0; }
-.workbench-resume-label { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 500; color: var(--ds-action-primary); }
+.workbench-resume-label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--resume-accent); letter-spacing: .04em; }
 .workbench-resume-label > span { height: 6px; width: 6px; border-radius: 50%; background: currentColor; }
-.workbench-resume h2 { margin: 14px 0 8px; font-size: 25px; font-weight: 600; letter-spacing: -.6px; overflow-wrap: anywhere; }
-.workbench-resume p { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 0; color: var(--ds-text-secondary); font-size: 12px; }
-.workbench-resume p > span { color: var(--ds-text-muted); }
+.workbench-resume h2 { margin: 14px 0 8px; font-size: clamp(25px, 3vw, 38px); font-weight: 660; letter-spacing: -.04em; color: var(--resume-ink); overflow-wrap: anywhere; }
+.workbench-resume p { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 0; color: #d2e4d8; font-size: 13px; }
+.workbench-resume p > span { color: #d2e4d8; }
 .workbench-resume-action { display: grid; flex: 0 0 auto; justify-items: end; gap: 12px; }
-.workbench-resume-action > span { color: var(--ds-text-secondary); font-size: 12px; }
-.workbench-resume-action > button { display: inline-flex; align-items: center; gap: 16px; min-height: 44px; padding: 11px 18px; border: 1px solid var(--ds-action-primary); border-radius: 10px; color: var(--ds-text-on-accent); background: var(--ds-action-primary); font: 550 13px/1.4 var(--ds-font-body); cursor: pointer; }
-.workbench-resume-action > button:hover { background: var(--ds-action-primary-hover); }
+.workbench-resume-action > span { color: #d2e4d8; font-size: 12px; }
+.workbench-resume-action > button { display: inline-flex; align-items: center; gap: 16px; min-height: 46px; padding: 11px 18px; border: 1px solid var(--resume-accent); border-radius: 9px; color: #112c23; background: var(--resume-accent); font: 650 13px/1.4 var(--ds-font-body); cursor: pointer; }
+.workbench-resume-action > button:hover { background: #daf4e6; }
+.workbench-resume-action > button:focus-visible { outline: 2px solid var(--resume-accent); outline-offset: 3px; }
 :root .app-shell.product-shell .dashboard-focus-grid { gap: 16px; }
 :root .app-shell.product-shell .dashboard-focus-card { padding: 20px; border-radius: 14px; min-height: 114px; }
 :root .app-shell.product-shell .dashboard-focus-card > span { gap: 8px; font-size: 12px; }
@@ -152,7 +160,9 @@
 :root .app-shell.product-shell .creator-page .source-type-switch button { padding: 18px; border-radius: 12px; }
 :root .app-shell.product-shell .creator-page .story-input-field textarea { min-height: 350px; line-height: 1.95; }
 :root .app-shell.product-shell .creator-page .help-action-grid > * { border-radius: 14px; padding: 22px; }
-.creator-auth-dialog.ui-dialog { width: min(500px,calc(100vw - 32px)); border-radius: 22px; box-shadow: 0 24px 80px rgb(8 25 15 / 20%); }
+.creator-auth-dialog.ui-dialog { width: min(500px,calc(100vw - 32px)); border-radius: 20px; box-shadow: 0 28px 90px rgb(5 17 14 / 38%); }
+.creator-auth-dialog .ui-dialog-header { border-top: 4px solid var(--ds-action-primary); background: linear-gradient(105deg, var(--ds-action-soft), var(--ds-bg-surface) 75%); }
+.creator-auth-dialog .ui-dialog-header h2 { font-size: 24px; font-weight: 680; }
 .creator-auth-dialog .cine-auth-tabs { border: 0; border-radius: 12px; }
 .creator-auth-dialog .cine-auth-tabs button { border-radius: 9px; }
 .creator-auth-dialog .cine-auth-tabs button.active { color: var(--ds-action-primary) !important; background: var(--ds-bg-surface) !important; box-shadow: 0 1px 4px rgb(15 35 24 / 8%); }

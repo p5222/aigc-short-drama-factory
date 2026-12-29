@@ -162,7 +162,7 @@ test("durable media scheduling preserves submissions, reservations and recovery"
       respond = async () => new Response(JSON.stringify({ data: [{ b64_json: png }] }));
     });
     await t.test("atomic provider admission shares one budget across concurrent replicas", async () => {
-      const key = `media-admission-test-${randomUUID()}`, client = await queue.mediaQueue.client;
+      const key = `media-admission-test-${randomUUID()}`, client = await queue.mediaQueue.backend.client;
       const policy = { globalConcurrency: 1, limiter: { max: 3, duration: 3_600_000 } };
       try {
         const waits = await Promise.all(Array.from({ length: 20 }, () => mediaSubmissionWait(client, key, policy)));

@@ -34,10 +34,10 @@ body.auth-surface { margin: 0; background: var(--ds-bg-canvas); }
 .cine-email-policy p { margin: 0 0 8px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .cine-email-success { margin: 0; line-height: 1.6; color: var(--ds-action-primary); }
 .cine-email-verification .cine-auth-field > small { font-size: 12px; line-height: 1.5; }
-.cine-admin-login-page { min-height: 100dvh; padding: 48px 24px; display: grid; place-items: center; background: var(--ds-bg-canvas); color: var(--ds-text-primary); }
-.cine-admin-login-card { width: min(420px, 100%); padding: 36px; box-sizing: border-box; border: 1px solid var(--ds-border-default); border-radius: 14px; background: var(--ds-bg-surface); }
+.cine-admin-login-page { min-height: 100dvh; padding: 48px 24px; display: grid; place-items: center; background: radial-gradient(ellipse at 48% 12%, var(--ds-action-soft), transparent 65%), var(--ds-bg-canvas); color: var(--ds-text-primary); }
+.cine-admin-login-card { width: min(446px, 100%); padding: 36px; box-sizing: border-box; border: 1px solid var(--ds-border-default); border-top: 4px solid var(--ds-action-primary); border-radius: 18px; background: var(--ds-bg-surface); box-shadow: 0 22px 70px rgb(12 26 21 / 13%); }
 .cine-admin-login-card .cine-logo-text { color: var(--ds-action-primary); }
-.cine-admin-login-card h1 { margin: 28px 0; font-size: 24px; font-weight: 600; }
+.cine-admin-login-card h1 { margin: 26px 0 28px; font-size: 28px; font-weight: 680; letter-spacing: -.04em; }
 .cine-admin-back { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 24px; min-height: 44px; color: var(--ds-text-secondary); font-size: 12px; text-decoration: none; }
 :is(.creator-auth-dialog, .cine-admin-login-page) :is(button, a):focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 3px; }
 @media (max-width: 520px) {

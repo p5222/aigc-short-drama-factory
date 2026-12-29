@@ -1010,7 +1010,7 @@ app.get("/ready", asyncRoute(async (_req, res) => {
     })]),
     pingRedis(),
     workerMode === "embedded" ? Promise.resolve(getGenerationWorkerReady() && getMediaWorkerReady())
-      : externalGenerationWorkerReady(generationQueue.client)
+      : externalGenerationWorkerReady(generationQueue.backend.client)
   ]);
   const checks = {
     database: results[0].status === "fulfilled",

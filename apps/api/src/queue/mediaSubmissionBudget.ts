@@ -25,7 +25,7 @@ export async function mediaSubmissionWait(redis: ScriptRedis, key: string, polic
 }
 export async function acquireMediaSubmission() {
   const { mediaQueue } = await import("./mediaQueue.js");
-  const redis = await mediaQueue.client;
+  const redis = await mediaQueue.backend.client;
   for (;;) {
     const wait = await mediaSubmissionWait(redis, `${mediaQueue.keys.meta}:submission-window`);
     if (wait === 0) return;

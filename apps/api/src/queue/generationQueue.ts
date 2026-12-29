@@ -34,7 +34,7 @@ export async function startGenerationWorker(): Promise<void> {
     if (worker) await worker.close(true).catch(() => undefined);
     workerReady = false;
     workerClient = undefined;
-    await ensureGenerationQueuePolicy(await generationQueue.client, generationQueue.keys.meta, policy);
+    await ensureGenerationQueuePolicy(await generationQueue.backend.client, generationQueue.keys.meta, policy);
     const nextWorker = new Worker<CreationJobData, CreationJobResult, CreationJobName>(
       "generation", (job, token) => processQueuedCreationJob(job, token),
       { connection: queueConnection, concurrency: policy.concurrency, limiter: policy.limiter }
@@ -49,7 +49,10 @@ export async function startGenerationWorker(): Promise<void> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const clients = await Promise.race([
-        Promise.all([nextWorker.waitUntilReady(), generationQueueEvents.waitUntilReady()]),
+        Promise.all([
+          nextWorker.waitUntilReady().then(() => nextWorker.backend.blockingClient ?? nextWorker.backend.client),
+          generationQueueEvents.waitUntilReady()
+        ]),
         new Promise<never>((_resolve, reject) => {
           timeout = setTimeout(() => reject(new Error("Generation worker startup timed out")), 10_000);
         })

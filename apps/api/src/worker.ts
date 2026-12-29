@@ -60,7 +60,7 @@ const startup = (async () => {
   await startGenerationWorker();
   await startMediaWorker();
   if (!stopping) {
-    stopPresence = await startWorkerPresence(await generationQueue.client, () => !stopping && getGenerationWorkerReady() && getMediaWorkerReady());
+    stopPresence = await startWorkerPresence(await generationQueue.backend.client, () => !stopping && getGenerationWorkerReady() && getMediaWorkerReady());
     if (stopping) return;
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
