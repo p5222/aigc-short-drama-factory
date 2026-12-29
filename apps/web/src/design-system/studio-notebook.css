@@ -26,11 +26,7 @@
 :root .product-shell .section-kicker { font-size: 10px; font-weight: 500; color: var(--ds-action-primary); }
 .studio-resume.workbench-resume {
   display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 24px;
-  padding: 28px; background: var(--ds-bg-surface);
-  border: 1px solid var(--ds-border-default);
-  border-radius: 12px; box-shadow: none;
 }
-.studio-resume h2 { font-size: 28px; letter-spacing: -.04em; }
 .studio-section-number { display: block; margin-bottom: 9px; color: var(--ds-text-muted); font-size: 10px; letter-spacing: .08em; }
 :root .product-shell .dashboard-project-main > strong { display: flex; align-items: center; gap: 9px; }
 :root .product-shell .dashboard-project-main > strong > svg { color: var(--ds-action-primary); }

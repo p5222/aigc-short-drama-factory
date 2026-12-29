@@ -177,20 +177,32 @@ test("populated production stages, compact drawers and content fresh entry", asy
   expect(errors).toEqual([]);
 });
 
-test("public home keeps one controlled example and keyboard-accessible creation", async ({ page }) => {
+test("public home restores the full-bleed reel and keyboard-accessible creation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.route("**/api/**", route => route.fulfill({ json: [] }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "漫剧创作", exact: true })).toBeVisible();
-  await expect(page.locator("video")).toHaveCount(1);
-  expect(await page.locator("video").evaluate(video => video.controls && !video.autoplay && video.paused)).toBe(true);
+  const video = page.locator(".public-home-media video");
+  await expect(video).toHaveCount(1);
+  await expect.poll(() => video.evaluate(element => element.muted && element.currentTime > 0 && !element.paused)).toBe(true);
+  const bounds = await video.boundingBox();
+  expect(bounds?.x).toBe(0);
+  expect(bounds?.y).toBe(0);
+  expect(bounds?.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 1);
+  expect(bounds?.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 1);
+  await page.getByRole("button", { name: "暂停背景视频", exact: true }).click();
+  await expect.poll(() => video.evaluate(element => element.paused)).toBe(true);
   const example = page.getByRole("button", { name: "角色设定", exact: true });
   await example.focus();
   await page.keyboard.press("Enter");
   await expect(example).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("video")).toHaveAttribute("src", /photo-w/);
-  await expect(page.locator("video")).toHaveCount(1);
+  await expect(video).toHaveAttribute("src", /photo-w/);
+  await expect(video).toHaveCount(1);
+  await page.getByRole("button", { name: "播放背景视频", exact: true }).click();
+  await expect(page.getByRole("button", { name: "暂停背景视频", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "开始创作", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  await expect.poll(() => video.evaluate(element => element.paused)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "开始创作", exact: true })).toBeFocused();
   await screenshot(page, "public-home");
