@@ -22,7 +22,7 @@ test("real Redis installs one atomic budget and rejects conflicting replicas", {
   const { Queue } = await import("bullmq");
   const { redisConnectionOptions } = await import("./runtimePolicy.js");
   const queue = new Queue(`policy-${randomUUID()}`, { connection: redisConnectionOptions(url.toString()) });
-  const client = await queue.client;
+  const client = await queue.backend.client;
   const initial = { globalConcurrency: 2, limiter: { max: 10, duration: 60_000 } };
   const other = { globalConcurrency: 4, limiter: { max: 20, duration: 30_000 } };
   try {

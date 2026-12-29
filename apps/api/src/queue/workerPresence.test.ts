@@ -28,7 +28,7 @@ test("real Redis worker presence tolerates replicas and excludes old revisions a
   process.env.AIFILM_LOAD_ENV_FILES = "false";
   process.env.REDIS_URL = url.toString();
   const queue = await import("./generationQueue.js");
-  const client = await queue.generationQueue.client;
+  const client = await queue.generationQueue.backend.client;
   const key = workerPresenceKey(`test-${crypto.randomUUID()}`);
   const otherKey = workerPresenceKey(`old-${crypto.randomUUID()}`);
   const cleanups: (() => Promise<void>)[] = [];

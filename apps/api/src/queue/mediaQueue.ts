@@ -61,14 +61,15 @@ export async function startMediaWorker() {
     if (worker) await worker.close(true).catch(() => undefined);
     client = undefined;
     const policy = mediaRuntimePolicy();
-    await ensureGenerationQueuePolicy(await mediaQueue.client, mediaQueue.keys.meta, policy);
-    await ensureGenerationQueuePolicy(await mediaQueue.client, `${mediaQueue.keys.meta}:submission-policy`, mediaSubmissionPolicy());
+    const redis = await mediaQueue.backend.client;
+    await ensureGenerationQueuePolicy(redis, mediaQueue.keys.meta, policy);
+    await ensureGenerationQueuePolicy(redis, `${mediaQueue.keys.meta}:submission-policy`, mediaSubmissionPolicy());
     const next = new Worker<{ taskId: string }>("media", processMediaJob, { connection, concurrency: policy.concurrency, limiter: policy.limiter });
     worker = next;
     next.on("error", () => console.warn("[media worker] Redis unavailable or worker error"));
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      client = await Promise.race([next.waitUntilReady(), new Promise<never>((_, reject) => {
+      client = await Promise.race([next.waitUntilReady().then(() => next.backend.blockingClient ?? next.backend.client), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("Media worker startup timed out")), 10_000);
       })]);
     } catch (error) { await next.close(true).catch(() => undefined); worker = undefined; throw error; }
