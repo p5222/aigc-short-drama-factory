@@ -177,7 +177,7 @@ test("populated production stages, compact drawers and content fresh entry", asy
   expect(errors).toEqual([]);
 });
 
-test("public home restores the full-bleed reel and keyboard-accessible creation", async ({ page }) => {
+test("public home restores the full-bleed reel and expandable card stack", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.route("**/api/**", route => route.fulfill({ json: [] }));
   await page.goto("/");
@@ -192,9 +192,27 @@ test("public home restores the full-bleed reel and keyboard-accessible creation"
   expect(bounds?.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 1);
   await page.getByRole("button", { name: "暂停背景视频", exact: true }).click();
   await expect.poll(() => video.evaluate(element => element.paused)).toBe(true);
+  const stack = page.getByRole("group", { name: "浏览创作示例", exact: true });
+  const active = stack.locator("button[aria-pressed=true]");
+  await expect(stack).toHaveAttribute("data-expanded", "false");
+  if (info.project.name === "mobile") {
+    await active.tap();
+    await expect(stack).toHaveAttribute("data-expanded", "true");
+  } else {
+    await active.hover();
+    await expect(stack).toHaveAttribute("data-expanded", "true");
+    await page.getByRole("heading", { name: "漫剧创作", exact: true }).hover();
+    await expect(stack).toHaveAttribute("data-expanded", "false");
+  }
   const example = page.getByRole("button", { name: "角色设定", exact: true });
-  await example.focus();
-  await page.keyboard.press("Enter");
+  if (info.project.name === "mobile") await example.tap();
+  else {
+    await page.keyboard.press("Shift+Tab");
+    await expect(active).toBeFocused();
+    await expect(stack).toHaveAttribute("data-expanded", "true");
+    await example.focus();
+    await page.keyboard.press("Enter");
+  }
   await expect(example).toHaveAttribute("aria-pressed", "true");
   await expect(video).toHaveAttribute("src", /photo-w/);
   await expect(video).toHaveCount(1);

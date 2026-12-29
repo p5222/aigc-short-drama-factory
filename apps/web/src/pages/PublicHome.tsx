@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { StudioWordmark } from "../design-system/StudioIcon";
 import { PublicShowcase, type PublicLocale, type PublicView } from "./PublicShowcase";
 import { cineScenes } from "./cineScenes";
+import { CineCardStack } from "./CineCardStack";
 
 const icp = import.meta.env.VITE_ICP_NUMBER?.trim() || "粤ICP备2026098451号";
 const company = import.meta.env.VITE_ICP_COMPANY?.trim();
@@ -104,19 +105,14 @@ export function PublicHome({ locale, onLocaleChange, onLogin, authOpen }: {
         </div>
       </header>
       <section className="public-home-reel" aria-label={cn ? "视觉示例" : "Visual examples"}>
-        <div className="public-home-reel-head">
-          <span className="public-home-reel-label">{cn ? "创作样片" : "STUDIO REEL"}<small>{scene.id} / {String(cineScenes.length).padStart(2, "0")}</small></span>
+        <CineCardStack scenes={cineScenes} locale={locale} selected={sceneIndex} onSelect={selectScene} />
+        <div className="public-home-reel-control">
           {failed ? <button className="public-home-play" type="button" onClick={() => { selectScene(sceneIndex); setPlayRequested(true); }}
             aria-label={cn ? "重新播放样片" : "Retry example"}><RotateCw size={17} aria-hidden="true" /></button>
             : <button className="public-home-play" type="button" onClick={togglePlayback}
               aria-label={playing ? cn ? "暂停背景视频" : "Pause background video" : cn ? "播放背景视频" : "Play background video"}>
               {playing ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}
             </button>}
-        </div>
-        <div className="public-home-filmstrip" role="group" aria-label={cn ? "浏览创作示例" : "Choose an example"}>
-          {cineScenes.map((item, index) => <button key={item.id} type="button" aria-pressed={index === sceneIndex} onClick={() => selectScene(index)}>
-            <img src={item.posterUrl} alt="" /><span><small aria-hidden="true">{item.id}</small>{item.title[locale]}</span>
-          </button>)}
         </div>
       </section>
     </section> : <PublicShowcase locale={locale} scenes={cineScenes} view="studio" onStart={onLogin} />}

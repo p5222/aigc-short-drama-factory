@@ -21,3 +21,21 @@ export function buildMediaCandidates(name: string, preferredTier: CineMediaTier,
   const cleanBaseUrl = baseUrl.replace(/\/+$/, "");
   return fallbackOrder[preferredTier].map((tier) => `${cleanBaseUrl}/media/cineart-home/${name}_${tier}.mp4`);
 }
+
+// Card positions from the original cinematic entrance (7dc42a4), in 132 × 176 coordinates.
+export function getCardPose(index: number, activeIndex: number, expanded: boolean, total: number) {
+  let offset = index - activeIndex;
+  if (offset > total / 2) offset -= total;
+  if (offset < -total / 2) offset += total;
+  const depth = Math.abs(offset);
+  return {
+    x: expanded ? Math.sign(offset) * (depth === 1 ? 110 : 180) : offset * 22,
+    y: expanded ? depth === 0 ? -20 : depth === 1 ? 14 : 34 : depth === 0 ? -6 : depth === 1 ? 4 : 10,
+    z: -depth * (expanded ? 18 : 24),
+    rotateY: offset * (expanded ? -5 : -2),
+    rotateZ: offset * (expanded ? 7 : 3),
+    scale: depth === 0 ? expanded ? 1.04 : 1 : depth === 1 ? 0.94 : 0.88,
+    opacity: depth === 0 ? 1 : depth === 1 ? expanded ? 0.9 : 0.88 : expanded ? 0.78 : 0.72,
+    zIndex: depth === 0 ? 90 : 70 - depth * 10
+  };
+}
